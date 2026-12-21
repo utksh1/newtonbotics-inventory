@@ -1,6 +1,5 @@
-use newtonbotics_api::{AppState, build_router, config::Config};
+use newtonbotics_api::{AppState, build_router, config::Config, db::init_pool};
 use redis::Client;
-use sqlx::postgres::PgPoolOptions;
 use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
@@ -12,10 +11,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .init();
     let config = Config::from_env()?;
-    let pool = PgPoolOptions::new()
-        .max_connections(10)
-        .connect(&config.database_url)
-        .await?;
+    let pool = init_pool(&config.database_url).await?;
     let redis = Client::open(config.redis_url.as_str())?
         .get_connection_manager()
         .await?;

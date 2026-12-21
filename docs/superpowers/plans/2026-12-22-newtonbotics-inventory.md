@@ -125,11 +125,11 @@ git commit -m "chore: bootstrap Rust axum API, React web workspace, compose and 
 - Consumes: `Config` (Task 1).
 - Produces:
   - `init_pool(database_url: &str) -> Result<PgPool, sqlx::Error>` in `apps/api/src/db.rs` executing embedded `sqlx::migrate!("./migrations")`
-  - PostgreSQL enums: `user_role ('MEMBER','USER','ADMIN')`, `account_status ('INVITED','UNVERIFIED','ONBOARDING','PENDING_APPROVAL','ACTIVE','REJECTED','DISABLED')`, `token_purpose ('EMAIL_VERIFY','LOGIN','PASSWORD_RESET','INVITE')`, `member_status ('ACTIVE','INACTIVE')`, `card_status ('ACTIVE','REPLACED','REVOKED')`, `tracking_mode ('RETURNABLE','CONSUMABLE')`, `storage_type ('OPEN','LOCKED')`, `request_status ('PENDING','CONFIRMED','REJECTED','CANCELLED')`, `checkout_status ('OPEN','CLOSED')`, `return_status ('PENDING','ACCEPTED','REJECTED')`, `issue_status ('OPEN','UNDER_REVIEW','RESOLVED')`, `movement_type ('RECEIVE','ADJUST','CHECKOUT','RETURN','CONSUME','REPAIR','DISPOSAL','RECONCILE')`
+  - PostgreSQL enums: `user_role ('MEMBER','USER','ADMIN')`, `account_status ('INVITED','UNVERIFIED','ONBOARDING','PENDING_APPROVAL','ACTIVE','REJECTED','DISABLED')`, `token_purpose ('EMAIL_VERIFY','LOGIN','PASSWORD_RESET','INVITE')`, `member_status ('ACTIVE','INACTIVE')`, `card_status ('ACTIVE','REPLACED','REVOKED')`, `tracking_mode ('RETURNABLE','CONSUMABLE')`, `storage_type ('OPEN','LOCKED')`, `request_status ('PENDING','CONFIRMED','REJECTED','CANCELLED')`, `checkout_status ('OPEN','CLOSED')`, `return_status ('PENDING','ACCEPTED','REJECTED')`, `issue_status ('OPEN','UNDER_REVIEW','RESOLVED')`, `movement_type ('RECEIVE','RECLASSIFY','COUNT_CORRECTION','CHECKOUT','RETURN','CONSUME','REPAIR','DISPOSAL')`
   - Tables: `user_accounts` (lowercase trimmed email; `INVITED` included), `passkey_credentials`, `auth_tokens`, `kiosk_devices`, `members` (trimmed student ID; `updated_at`), `cards` (`identifier` stored canonical uppercase; `UNIQUE (identifier) WHERE status = 'ACTIVE'`), `categories`, `components` (`CHECK (tracking_mode != 'CONSUMABLE' OR storage_type = 'OPEN')`, `CHECK ((tracking_mode = 'RETURNABLE') OR (consumption_threshold IS NOT NULL AND consumption_threshold > 0))`), `component_images`, `inventory_balances` (`CHECK (available >= 0 AND borrowed >= 0 AND damaged >= 0 AND other_unavailable >= 0 AND owned = available + borrowed + damaged + other_unavailable)`), `requests`, `request_items`, `checkouts`, `checkout_items` (`CHECK (checked_out_quantity > 0 AND returned_working_quantity >= 0 AND returned_damaged_quantity >= 0 AND written_off_quantity >= 0 AND returned_working_quantity + returned_damaged_quantity + written_off_quantity <= checked_out_quantity)`), `return_entries` (`accepted_working_quantity?`, `accepted_damaged_quantity?` separate from submitted quantities), `issue_reports`, `consumption_entries`, `stock_movements`, `audit_logs`, `app_settings` (seeded `default_loan_days='14'`, `kiosk_timeout_seconds='120'`), `idempotency_keys` (`PRIMARY KEY (scope, key)`)
   - Test fixture factories in `common/mod.rs`: `seed_category`, `seed_component`, `seed_member`, `seed_admin_user`, `seed_checkout`, `seed_component_with_stock`. Stock-bearing factories create balances through journaled `RECEIVE` movements (never balance-only inserts), so reconciliation fixtures begin consistent.
 
-- [ ] **Step 1: Write the failing schema constraint integration tests**
+- [x] **Step 1: Write the failing schema constraint integration tests**
 
 ```rust
 // apps/api/tests/schema_constraints.rs
@@ -167,21 +167,21 @@ async fn enforces_consumable_open_only_bucket_invariant_and_positive_quantities(
 }
 ```
 
-- [ ] **Step 2: Run to verify tests fail**
+- [x] **Step 2: Run to verify tests fail**
 
 Run: `cargo test --manifest-path apps/api/Cargo.toml --test schema_constraints`
 Expected: FAIL — tables and constraints do not exist.
 
-- [ ] **Step 3: Write `0001_init.sql`, `0002_seed_defaults.sql`, `db.rs`, and `common/mod.rs` factories**
+- [x] **Step 3: Write `0001_init.sql`, `0002_seed_defaults.sql`, `db.rs`, and `common/mod.rs` factories**
 
 Author full SQL migration matching every constraint in Spec Section 6 (including indexes on `checkouts(member_id, status)`, `request_items(component_id)`, `stock_movements(component_id, created_at)`, `audit_logs(target, created_at)`, `cards_active_identifier_uidx`, `user_accounts(google_sub) WHERE google_sub IS NOT NULL`, `members(email) WHERE email IS NOT NULL`). Seed `app_settings` (`default_loan_days = '14'`, `kiosk_timeout_seconds = '120'`) in `0002_seed_defaults.sql`. Wire `init_pool` into `AppState` and `common/mod.rs`.
 
-- [ ] **Step 4: Run tests to verify migrations and constraints pass**
+- [x] **Step 4: Run tests to verify migrations and constraints pass**
 
 Run: `cargo test --manifest-path apps/api/Cargo.toml --test schema_constraints`
 Expected: PASS — all constraint assertions pass against migrated PostgreSQL.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add apps/api/migrations apps/api/src/db.rs apps/api/src/lib.rs apps/api/tests
@@ -560,7 +560,7 @@ Expected: FAIL — RBAC, idempotency, and inventory services missing.
 
 - [ ] **Step 3: Implement `rbac.rs`, `idempotency.rs`, `inventory.rs`, and `admin_inventory.rs`**
 
-Validate `tracking_mode == CONSUMABLE => storage_type == OPEN && consumption_threshold > 0` (`400` otherwise). `RECEIVE` increments available and owned; `RECLASSIFY` changes only its source and destination buckets; `COUNT_CORRECTION` changes the selected bucket and owned by the same signed delta. Lock `inventory_balances` via sorted `SELECT ... FOR UPDATE`, check all nonnegative and sum constraints before updating, write exactly one stock movement plus audit entry, and delete Redis read-cache keys upon commit. Use `RECEIVE`, `ADJUST`, and `RECONCILE` movement types respectively.
+Validate `tracking_mode == CONSUMABLE => storage_type == OPEN && consumption_threshold > 0` (`400` otherwise). `RECEIVE` increments available and owned; `RECLASSIFY` changes only its source and destination buckets; `COUNT_CORRECTION` changes the selected bucket and owned by the same signed delta. Lock `inventory_balances` via sorted `SELECT ... FOR UPDATE`, check all nonnegative and sum constraints before updating, write exactly one stock movement plus audit entry, and delete Redis read-cache keys upon commit. Use `RECEIVE`, `RECLASSIFY`, and `COUNT_CORRECTION` movement types respectively.
 
 For component lifecycle, inactive categories/components are excluded from catalog and rejected by checkout/request/consumption writes. Block deactivation while any outstanding loan or pending locked request/return references the component; preserve all historical references and labels.
 
