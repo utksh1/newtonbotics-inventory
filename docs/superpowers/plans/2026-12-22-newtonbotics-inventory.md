@@ -215,7 +215,7 @@ git commit -m "feat(db): SQLx schema, bucket invariants, open-consumable check a
   - `csrf_guard` middleware rejecting cookie-authenticated `POST|PATCH|PUT|DELETE` without `X-Requested-With` (`403 FORBIDDEN`)
   - `cargo run --bin create_admin` CLI creating or promoting an `ADMIN` with `email_verified = true`, `account_status = 'ACTIVE'` (no hardcoded default password).
 
-- [ ] **Step 1: Write the failing infrastructure tests**
+- [x] **Step 1: Write the failing infrastructure tests**
 
 ```rust
 // apps/api/tests/infra_auth.rs
@@ -240,21 +240,21 @@ async fn redis_session_revocation_rate_limit_and_argon2_work() {
 }
 ```
 
-- [ ] **Step 2: Run to verify tests fail**
+- [x] **Step 2: Run to verify tests fail**
 
 Run: `cargo test --manifest-path apps/api/Cargo.toml --test infra_auth`
 Expected: FAIL — `cache`, `mailer`, and `auth` modules do not exist.
 
-- [ ] **Step 3: Implement `cache.rs`, `mailer.rs`, `password.rs`, `tokens.rs`, `csrf.rs`, and `create_admin.rs`**
+- [x] **Step 3: Implement `cache.rs`, `mailer.rs`, `password.rs`, `tokens.rs`, `csrf.rs`, and `create_admin.rs`**
 
 Use `argon2::Argon2::default()` (`Argon2id`) for passwords, `sha2::Sha256` for token hashing, `lettre` `AsyncSmtpTransport::<Tokio1Executor>::relay(&cfg.smtp_host)` (or `starttls_relay` on port 587) with `Credentials::new(cfg.smtp_user, cfg.smtp_pass)`, and `RecordingMailer` inside `spawn_test_app()` so tests inspect sent emails (`subject`, `to`, links).
 
-- [ ] **Step 4: Run tests to verify they pass**
+- [x] **Step 4: Run tests to verify they pass**
 
 Run: `cargo test --manifest-path apps/api/Cargo.toml --test infra_auth`
 Expected: PASS — Redis multi-session revocation, rate limiting, and `argon2id` hashing green.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add apps/api/src apps/api/tests

@@ -2,14 +2,14 @@
 
 use axum::{Router, body::Body, http::Request};
 use http_body_util::BodyExt;
-use newtonbotics_api::{AppState, build_router};
+use newtonbotics_api::{AppState, build_router, cache::RedisStore, mailer::RecordingMailer};
 use redis::Client;
 use serde_json::Value;
 use sqlx::{
     PgPool,
     postgres::{PgConnectOptions, PgPoolOptions},
 };
-use std::str::FromStr;
+use std::{str::FromStr, sync::Arc};
 use tower::ServiceExt;
 
 pub struct TestApp {
@@ -17,7 +17,8 @@ pub struct TestApp {
     pub pool: PgPool,
     admin_pool: PgPool,
     schema: String,
-    redis: redis::aio::ConnectionManager,
+    pub redis: RedisStore,
+    pub mailer: RecordingMailer,
     pub redis_prefix: String,
 }
 
@@ -51,15 +52,18 @@ pub async fn spawn_test_app() -> TestApp {
     newtonbotics_api::db::migrate_pool(&pool)
         .await
         .expect("isolated PostgreSQL test schema is migrated");
-    let redis = Client::open(redis_url.as_str())
+    let manager = Client::open(redis_url.as_str())
         .expect("Redis URL is valid")
         .get_connection_manager()
         .await
         .expect("Redis test service is available");
     let redis_prefix = format!("test:{}", uuid::Uuid::new_v4().simple());
+    let redis = RedisStore::with_prefix(manager, redis_prefix.clone());
+    let mailer = RecordingMailer::default();
     let router = build_router(AppState {
         pool: pool.clone(),
         redis: redis.clone(),
+        mailer: Arc::new(mailer.clone()),
     });
     TestApp {
         router,
@@ -67,6 +71,7 @@ pub async fn spawn_test_app() -> TestApp {
         admin_pool,
         schema,
         redis,
+        mailer,
         redis_prefix,
     }
 }
@@ -188,32 +193,12 @@ impl TestApp {
             pool,
             admin_pool,
             schema,
-            mut redis,
-            redis_prefix,
+            redis,
+            ..
         } = self;
         drop(router);
         pool.close().await;
-        let mut cursor = 0_u64;
-        loop {
-            let (next, keys): (u64, Vec<String>) = redis::cmd("SCAN")
-                .arg(cursor)
-                .arg("MATCH")
-                .arg(format!("{redis_prefix}:*"))
-                .arg("COUNT")
-                .arg(100)
-                .query_async(&mut redis)
-                .await?;
-            if !keys.is_empty() {
-                redis::cmd("DEL")
-                    .arg(keys)
-                    .query_async::<()>(&mut redis)
-                    .await?;
-            }
-            if next == 0 {
-                break;
-            }
-            cursor = next;
-        }
+        redis.clear_namespace().await?;
         sqlx::query(&format!("DROP SCHEMA IF EXISTS \"{schema}\" CASCADE"))
             .execute(&admin_pool)
             .await?;
