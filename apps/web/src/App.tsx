@@ -1,4 +1,9 @@
 import { Link, Route, Routes } from 'react-router-dom'
+import Login from './pages/auth/Login'
+import Register from './pages/auth/Register'
+import VerifyEmail from './pages/auth/VerifyEmail'
+import MagicLink from './pages/auth/MagicLink'
+import ResetPassword from './pages/auth/ResetPassword'
 
 function Home() {
   return (
@@ -16,6 +21,7 @@ function Home() {
         <p>The NewtonBotics lab inventory portal is coming together. This foundation connects the application to its database and cache so the member, kiosk, and admin workflows can be added safely.</p>
         <div className="welcome-actions">
           <Link className="primary-button" to="/browse">Open inventory <span aria-hidden="true">→</span></Link>
+          <Link className="quiet-button member-login-link" to="/login">Member sign in</Link>
           <span className="muted-note">Catalog setup is part of the next build task.</span>
         </div>
       </section>
@@ -29,5 +35,13 @@ function NotReady() {
 }
 
 export default function App() {
-  return <Routes><Route path="/" element={<Home />} /><Route path="*" element={<NotReady />} /></Routes>
+  return <Routes>
+    <Route path="/" element={<Home />} />
+    <Route path="/login" element={<Login />} />
+    <Route path="/register" element={<Register />} />
+    <Route path="/verify-email" element={<VerifyEmail />} />
+    <Route path="/auth/magic" element={<MagicLink />} />
+    <Route path="/auth/reset-password" element={<ResetPassword />} />
+    <Route path="*" element={<NotReady />} />
+  </Routes>
 }

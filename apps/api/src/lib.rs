@@ -4,8 +4,9 @@ pub mod config;
 pub mod db;
 pub mod error;
 pub mod mailer;
+pub mod routes;
 
-use axum::{Json, Router, extract::State, routing::get};
+use axum::{Json, Router, extract::State, middleware, routing::get};
 use serde::Serialize;
 use sqlx::PgPool;
 use std::{sync::Arc, time::Duration};
@@ -16,6 +17,7 @@ use tower_http::{
 
 #[derive(Clone)]
 pub struct AppState {
+    pub config: config::Config,
     pub pool: PgPool,
     pub redis: cache::RedisStore,
     pub mailer: Arc<dyn mailer::Mailer>,
@@ -50,7 +52,9 @@ async fn health(State(state): State<AppState>) -> Result<Json<HealthResponse>, e
 pub fn build_router(state: AppState) -> Router {
     let api = Router::new()
         .route("/api/health", get(health))
+        .merge(routes::auth::router())
         .with_state(state)
+        .layer(middleware::from_fn(auth::csrf::csrf_guard))
         .layer(TraceLayer::new_for_http());
     let dist = std::path::Path::new("apps/web/dist");
     if dist.join("index.html").is_file() {

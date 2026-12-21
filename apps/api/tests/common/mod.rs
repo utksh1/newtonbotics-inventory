@@ -1,8 +1,14 @@
 #![allow(dead_code)] // Shared fixture helpers are used by different integration-test binaries.
 
-use axum::{Router, body::Body, http::Request};
+use axum::{
+    Router,
+    body::Body,
+    http::{HeaderMap, Request},
+};
 use http_body_util::BodyExt;
-use newtonbotics_api::{AppState, build_router, cache::RedisStore, mailer::RecordingMailer};
+use newtonbotics_api::{
+    AppState, build_router, cache::RedisStore, config::Config, mailer::RecordingMailer,
+};
 use redis::Client;
 use serde_json::Value;
 use sqlx::{
@@ -25,6 +31,7 @@ pub struct TestApp {
 pub struct TestResponse {
     pub status: axum::http::StatusCode,
     pub json: Value,
+    headers: HeaderMap,
 }
 
 pub async fn spawn_test_app() -> TestApp {
@@ -61,6 +68,21 @@ pub async fn spawn_test_app() -> TestApp {
     let redis = RedisStore::with_prefix(manager, redis_prefix.clone());
     let mailer = RecordingMailer::default();
     let router = build_router(AppState {
+        config: Config {
+            database_url: database_url.clone(),
+            redis_url: redis_url.clone(),
+            session_secret: "test-only-session-secret-not-used".into(),
+            app_base_url: "http://localhost:5173".into(),
+            app_env: "test".into(),
+            port: 0,
+            google_client_id: String::new(),
+            google_client_secret: String::new(),
+            smtp_host: "smtp.gmail.com".into(),
+            smtp_port: 465,
+            smtp_user: String::new(),
+            smtp_pass: String::new(),
+            smtp_from: String::new(),
+        },
         pool: pool.clone(),
         redis: redis.clone(),
         mailer: Arc::new(mailer.clone()),
@@ -77,6 +99,90 @@ pub async fn spawn_test_app() -> TestApp {
 }
 
 impl TestApp {
+    pub fn redis_key(&self, suffix: &str) -> String {
+        format!("{}:{suffix}", self.redis_prefix)
+    }
+
+    pub async fn post(&self, path: &str, json: Value) -> TestResponse {
+        self.post_with_cookie(path, json, None).await
+    }
+
+    pub async fn post_with_cookie(
+        &self,
+        path: &str,
+        json: Value,
+        cookie: Option<&str>,
+    ) -> TestResponse {
+        let mut builder = Request::builder()
+            .method("POST")
+            .uri(path)
+            .header("content-type", "application/json")
+            .header("x-requested-with", "fetch");
+        if let Some(cookie) = cookie {
+            builder = builder.header("cookie", cookie);
+        }
+        let request = builder
+            .body(Body::from(
+                serde_json::to_vec(&json).expect("JSON serializes"),
+            ))
+            .expect("test request is valid");
+        self.send(request).await
+    }
+
+    pub async fn get_with_cookie(&self, path: &str, cookie: &str) -> TestResponse {
+        let request = Request::builder()
+            .method("GET")
+            .uri(path)
+            .header("cookie", cookie)
+            .body(Body::empty())
+            .expect("test request is valid");
+        self.send(request).await
+    }
+
+    pub async fn last_email_token(&self, link_prefix: &str) -> String {
+        let messages = self.mailer.messages().await;
+        let message = messages.last().expect("an email was sent");
+        let body = format!("{}\n{}", message.text, message.html);
+        let start = body
+            .find(link_prefix)
+            .expect("email contains the expected link")
+            + link_prefix.len();
+        body[start..]
+            .split(|character: char| {
+                character.is_whitespace()
+                    || character == '&'
+                    || character == '<'
+                    || character == '"'
+            })
+            .next()
+            .filter(|token| !token.is_empty())
+            .expect("email link contains a token")
+            .to_owned()
+    }
+
+    async fn send(&self, request: Request<Body>) -> TestResponse {
+        let response = self
+            .router
+            .clone()
+            .oneshot(request)
+            .await
+            .expect("router response is valid");
+        let status = response.status();
+        let headers = response.headers().clone();
+        let body = response
+            .into_body()
+            .collect()
+            .await
+            .expect("response body can be collected")
+            .to_bytes();
+        let json = serde_json::from_slice(&body).unwrap_or(Value::Null);
+        TestResponse {
+            status,
+            json,
+            headers,
+        }
+    }
+
     pub async fn seed_member(
         &self,
         name: &str,
@@ -183,10 +289,6 @@ impl TestApp {
         component_id
     }
 
-    pub fn redis_key(&self, suffix: &str) -> String {
-        format!("{}:{suffix}", self.redis_prefix)
-    }
-
     pub async fn cleanup(self) -> Result<(), Box<dyn std::error::Error>> {
         let Self {
             router,
@@ -212,20 +314,29 @@ impl TestApp {
             .uri(path)
             .body(Body::empty())
             .expect("test request is valid");
-        let response = self
-            .router
-            .clone()
-            .oneshot(request)
-            .await
-            .expect("router response is valid");
-        let status = response.status();
-        let body = response
-            .into_body()
-            .collect()
-            .await
-            .expect("response body can be collected")
-            .to_bytes();
-        let json = serde_json::from_slice(&body).unwrap_or(Value::Null);
-        TestResponse { status, json }
+        self.send(request).await
+    }
+}
+
+impl TestResponse {
+    pub fn status(&self) -> axum::http::StatusCode {
+        self.status
+    }
+
+    pub fn json(&self) -> &Value {
+        &self.json
+    }
+
+    pub fn cookie(&self, name: &str) -> String {
+        self.headers
+            .get_all(axum::http::header::SET_COOKIE)
+            .iter()
+            .filter_map(|header| header.to_str().ok())
+            .find_map(|header| {
+                let pair = header.split(';').next()?;
+                pair.starts_with(&format!("{name}="))
+                    .then(|| pair.to_owned())
+            })
+            .expect("response sets the requested cookie")
     }
 }

@@ -24,4 +24,25 @@ h1 span { color: #72d6c1; }
 .muted-note, footer { color: #8795ad; font-size: 12px; }
 footer { border-top: 1px solid #27334a; padding: 20px 0; }
 .text-link { color: #72d6c1; }
+.auth-page { width: min(100% - 32px, 510px); min-height: 100vh; margin: 0 auto; padding: 28px 0 64px; }
+.auth-brand { display: inline-flex; align-items: center; gap: 12px; font-weight: 700; }
+.auth-card { margin-top: clamp(48px, 10vh, 100px); padding: clamp(24px, 6vw, 42px); border: 1px solid #2b3952; border-radius: 16px; background: linear-gradient(145deg, rgba(25, 39, 64, .9), rgba(14, 23, 39, .94)); box-shadow: 0 26px 80px rgba(0, 0, 0, .24); }
+.auth-card h1 { margin: 12px 0 10px; font-size: clamp(38px, 8vw, 54px); }
+.auth-intro { margin: 0 0 28px; color: #a4b2c8; line-height: 1.6; }
+.auth-form { display: grid; gap: 17px; }
+.auth-form label { display: grid; gap: 8px; color: #dbe4f2; font-size: 13px; font-weight: 600; }
+.auth-form input { width: 100%; padding: 13px 14px; border: 1px solid #42516a; border-radius: 8px; color: #e9eef8; background: #0c1524; font: inherit; font-weight: 400; }
+.auth-form input:focus-visible { outline: 2px solid #72d6c1; outline-offset: 2px; }
+.auth-form .primary-button { margin-top: 4px; border: 0; cursor: pointer; font: inherit; font-weight: 700; }
+.quiet-button { width: 100%; padding: 12px; border: 1px solid #40516a; border-radius: 8px; color: #b9c8dd; background: transparent; cursor: pointer; font: inherit; }
+.member-login-link { width: auto; }
+.quiet-button:disabled { opacity: .5; cursor: not-allowed; }
+.magic-form { margin-top: 10px; }
+.form-notice, .form-error { margin: 16px 0 0; padding: 11px 13px; border-radius: 7px; font-size: 13px; line-height: 1.5; }
+.form-notice { border: 1px solid rgba(114, 214, 193, .35); color: #a2ecda; background: rgba(114, 214, 193, .08); }
+.form-error { border: 1px solid rgba(255, 131, 131, .35); color: #ffc0c0; background: rgba(255, 131, 131, .08); }
+.auth-footnote { margin: 18px 0 0; color: #a4b2c8; font-size: 13px; }
+.auth-footnote a { color: #72d6c1; }
+.auth-footnote.dim { color: #77869d; font-size: 11px; }
+.field-hint { color: #8190a7; font-size: 11px; font-weight: 400; }
 @media (max-width: 560px) { .page-shell { padding: 0 20px; } .status-pill { display: none; } .welcome-card { padding: 70px 0 100px; } }

@@ -284,7 +284,7 @@ git commit -m "feat(auth): Redis session/rate-limit store, Gmail SMTP mailer, ar
     - `POST /api/auth/change-password { currentPassword?, newPassword }` -> updates hash (CSRF-protected)
   - `apiFetch<T>(path, init?)` in `apps/web/src/api.ts` sending `credentials: "include"` + `X-Requested-With: fetch` and throwing `ApiError(status, code, message)`.
 
-- [ ] **Step 1: Write failing tests for password verification, magic link, reset & rate limits**
+- [x] **Step 1: Write failing tests for password verification, magic link, reset & rate limits**
 
 ```rust
 // apps/api/tests/auth_password_magic.rs
@@ -323,21 +323,21 @@ async fn magic_link_auto_activates_preenrolled_member_and_reset_password_revokes
 }
 ```
 
-- [ ] **Step 2: Run to verify tests fail**
+- [x] **Step 2: Run to verify tests fail**
 
 Run: `cargo test --manifest-path apps/api/Cargo.toml --test auth_password_magic`
 Expected: FAIL — `/api/auth/*` routes do not exist.
 
-- [ ] **Step 3: Implement auth extractors, `/api/auth/*` endpoints, `api.ts`, and React auth pages**
+- [x] **Step 3: Implement auth extractors, `/api/auth/*` endpoints, `api.ts`, and React auth pages**
 
 Implement `require_auth` & `require_active_auth`, atomic single-use `UPDATE auth_tokens SET used_at = now() WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now() RETURNING *` inside transactions, and clean React forms for login/register/verify/magic-link/reset-password.
 
-- [ ] **Step 4: Run tests and typecheck to verify they pass**
+- [x] **Step 4: Run tests and typecheck to verify they pass**
 
 Run: `cargo test --manifest-path apps/api/Cargo.toml --test auth_password_magic && npm run typecheck`
 Expected: PASS — all email verification, magic-link pre-enrolled matching, password reset session revocation, and CSRF checks pass.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add apps/api/src apps/api/tests apps/web/src

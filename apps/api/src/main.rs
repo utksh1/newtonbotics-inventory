@@ -24,6 +24,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     axum::serve(
         listener,
         build_router(AppState {
+            config,
             pool,
             redis,
             mailer,
