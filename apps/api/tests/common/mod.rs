@@ -284,6 +284,27 @@ impl TestApp {
         format!("nb_session={raw_token}")
     }
 
+    pub async fn login_user_with_role(&self, role: &str) -> String {
+        let user_id = uuid::Uuid::new_v4();
+        let email = format!("{}@club.edu", role.to_lowercase());
+        sqlx::query(
+            "INSERT INTO user_accounts (id, email, email_verified, name, role, account_status) \
+             VALUES ($1, $2, true, 'Test user', $3::user_role, 'ACTIVE')",
+        )
+        .bind(user_id)
+        .bind(email)
+        .bind(role)
+        .execute(&self.pool)
+        .await
+        .expect("role fixture account can be inserted");
+        let (raw_token, token_hash) = newtonbotics_api::auth::tokens::generate_opaque_token();
+        self.redis
+            .put_user_session(&token_hash, user_id, 3600)
+            .await
+            .expect("role fixture session can be stored");
+        format!("nb_session={raw_token}")
+    }
+
     pub async fn last_email_token(&self, link_prefix: &str) -> String {
         let messages = self.mailer.messages().await;
         let message = messages.last().expect("an email was sent");

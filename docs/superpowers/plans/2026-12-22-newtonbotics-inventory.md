@@ -503,13 +503,13 @@ git commit -m "feat(onboarding): first-time signup onboarding and admin approval
 - Consumes: `PgPool`, `RedisStore`, `require_active_auth` (Tasks 2–4).
 - Produces:
   - `require_role(allowed: Role)` middleware (`USER` and `MEMBER` return `403 FORBIDDEN` on `Role::Admin` routes)
-  - `with_idempotency<T, F>(tx, scope: &str, key: &str, payload: &impl Serialize, f: F) -> Result<(StatusCode, T), AppError>` (SHA-256 payload match replays stored JSON; mismatch returns `409 IDEMPOTENCY_CONFLICT`)
+  - `idempotency::replay` and `idempotency::store`, called inside the domain transaction under a PostgreSQL advisory transaction lock (SHA-256 payload match replays stored status/JSON; mismatch returns `409 IDEMPOTENCY_CONFLICT`)
   - `StockAdjustmentInput` is a tagged enum: `Receive { component_id, quantity, reason, idempotency_key }`; `Reclassify { component_id, from_bucket, to_bucket, quantity, reason, idempotency_key }`; `CountCorrection { component_id, bucket, signed_delta, reason, idempotency_key }`. `from_bucket`/`to_bucket`/`bucket` are limited to `available | damaged | other_unavailable`; none can mutate `borrowed`.
-  - `receive_stock(tx, component_id, qty, reason, idempotency_key, actor) -> Result<InventoryBalance, AppError>`
-  - `adjust_stock(tx, input: StockAdjustmentInput, actor) -> Result<InventoryBalance, AppError>`
+  - `receive_stock(tx, component_id, qty, reason, actor_id) -> Result<InventoryBalance, AppError>`
+  - `adjust_stock(tx, input: &StockAdjustmentInput, actor_id) -> Result<InventoryBalance, AppError>`
   - Routes: `GET/POST/PATCH /api/admin/categories`, `GET/POST/PATCH /api/admin/components`, `POST /api/admin/stock-adjustments` (invalidates `cache:catalog` & `cache:admin:overview` after commit).
 
-- [ ] **Step 1: Write the failing RBAC, idempotency & inventory tests**
+- [x] **Step 1: Write the failing RBAC, idempotency & inventory tests**
 
 ```rust
 // apps/api/tests/inventory_service.rs
@@ -523,57 +523,57 @@ async fn user_role_is_denied_admin_routes_and_receive_adjust_preserve_history_an
     let cat = app.seed_category("Sensors").await;
     let comp = app.seed_component(cat, "LiDAR", "RETURNABLE", "OPEN", 2, None).await;
 
-    let r1 = app.post_with_cookie("/api/admin/stock-adjustments", &admin_cookie, serde_json::json!({
+    let r1 = app.post_with_cookie("/api/admin/stock-adjustments", serde_json::json!({
         "componentId": comp, "mode": "RECEIVE", "quantity": 10, "reason": "Initial delivery", "idempotencyKey": "rec-1"
-    })).await;
+    }), Some(&admin_cookie)).await;
     assert_eq!(r1.status(), 200);
     assert_eq!(r1.json()["available"], 10);
 
-    let a1 = app.post_with_cookie("/api/admin/stock-adjustments", &admin_cookie, serde_json::json!({
+    let a1 = app.post_with_cookie("/api/admin/stock-adjustments", serde_json::json!({
         "componentId": comp, "mode": "RECLASSIFY", "fromBucket": "available", "toBucket": "damaged", "quantity": 2, "reason": "Damaged in transit", "idempotencyKey": "adj-1"
-    })).await;
+    }), Some(&admin_cookie)).await;
     assert_eq!(a1.json()["available"], 8);
     assert_eq!(a1.json()["damaged"], 2);
     assert_eq!(a1.json()["owned"], 10);
 
     // Negative balance rejected; idempotency replay vs mismatch
-    let neg = app.post_with_cookie("/api/admin/stock-adjustments", &admin_cookie, serde_json::json!({
+    let neg = app.post_with_cookie("/api/admin/stock-adjustments", serde_json::json!({
         "componentId": comp, "mode": "COUNT_CORRECTION", "bucket": "available", "signedDelta": -99, "reason": "Bad", "idempotencyKey": "adj-neg"
-    })).await;
+    }), Some(&admin_cookie)).await;
     assert_eq!(neg.status(), 409);
     assert_eq!(neg.json()["error"]["code"], "STOCK_CONFLICT");
 
-    let replay = app.post_with_cookie("/api/admin/stock-adjustments", &admin_cookie, serde_json::json!({
+    let replay = app.post_with_cookie("/api/admin/stock-adjustments", serde_json::json!({
         "componentId": comp, "mode": "RECLASSIFY", "fromBucket": "available", "toBucket": "damaged", "quantity": 2, "reason": "Damaged in transit", "idempotencyKey": "adj-1"
-    })).await;
+    }), Some(&admin_cookie)).await;
     assert_eq!(replay.status(), 200);
     assert_eq!(replay.json()["available"], 8);
 
-    let conflict = app.post_with_cookie("/api/admin/stock-adjustments", &admin_cookie, serde_json::json!({
+    let conflict = app.post_with_cookie("/api/admin/stock-adjustments", serde_json::json!({
         "componentId": comp, "mode": "RECLASSIFY", "fromBucket": "available", "toBucket": "damaged", "quantity": 3, "reason": "Tampered", "idempotencyKey": "adj-1"
-    })).await;
+    }), Some(&admin_cookie)).await;
     assert_eq!(conflict.status(), 409);
     assert_eq!(conflict.json()["error"]["code"], "IDEMPOTENCY_CONFLICT");
 }
 ```
 
-- [ ] **Step 2: Run to verify tests fail**
+- [x] **Step 2: Run to verify tests fail**
 
 Run: `cargo test --manifest-path apps/api/Cargo.toml --test inventory_service`
 Expected: FAIL — RBAC, idempotency, and inventory services missing.
 
-- [ ] **Step 3: Implement `rbac.rs`, `idempotency.rs`, `inventory.rs`, and `admin_inventory.rs`**
+- [x] **Step 3: Implement RBAC, idempotency, inventory services, and admin inventory routes**
 
 Validate `tracking_mode == CONSUMABLE => storage_type == OPEN && consumption_threshold > 0` (`400` otherwise). `RECEIVE` increments available and owned; `RECLASSIFY` changes only its source and destination buckets; `COUNT_CORRECTION` changes the selected bucket and owned by the same signed delta. Lock `inventory_balances` via sorted `SELECT ... FOR UPDATE`, check all nonnegative and sum constraints before updating, write exactly one stock movement plus audit entry, and delete Redis read-cache keys upon commit. Use `RECEIVE`, `RECLASSIFY`, and `COUNT_CORRECTION` movement types respectively.
 
 For component lifecycle, inactive categories/components are excluded from catalog and rejected by checkout/request/consumption writes. Block deactivation while any outstanding loan or pending locked request/return references the component; preserve all historical references and labels.
 
-- [ ] **Step 4: Run tests to verify they pass**
+- [x] **Step 4: Run tests to verify they pass**
 
 Run: `cargo test --manifest-path apps/api/Cargo.toml --test inventory_service`
 Expected: PASS — RBAC, idempotency replay/conflict, and balance math pass.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add apps/api/src apps/api/tests

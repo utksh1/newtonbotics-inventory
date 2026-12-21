@@ -5,6 +5,7 @@ pub mod db;
 pub mod error;
 pub mod mailer;
 pub mod routes;
+pub mod services;
 
 use axum::{Json, Router, extract::State, middleware, routing::get};
 use serde::Serialize;
@@ -57,6 +58,7 @@ pub fn build_router(state: AppState) -> Router {
         .merge(routes::auth::router())
         .merge(routes::onboarding::router())
         .merge(routes::admin_signups::router())
+        .merge(routes::admin_inventory::router())
         .with_state(state)
         .layer(middleware::from_fn(auth::csrf::csrf_guard))
         .layer(TraceLayer::new_for_http());
