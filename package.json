@@ -1,0 +1,11 @@
+{
+  "name": "newtonbotics-inventory",
+  "private": true,
+  "workspaces": ["apps/web", "e2e"],
+  "scripts": {
+    "test": "cargo test --workspace && npm run test --workspace apps/web",
+    "typecheck": "cargo check --workspace && npm run typecheck --workspace apps/web",
+    "build": "cargo build --workspace && npm run build --workspace apps/web",
+    "test:e2e": "npm run test:e2e --workspace e2e"
+  }
+}

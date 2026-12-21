@@ -1,0 +1,27 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root { font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #e9eef8; background: #0b1220; font-synthesis: none; text-rendering: optimizeLegibility; }
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 320px; min-height: 100vh; background: radial-gradient(ellipse at 70% 4%, #152441 0%, #0b1220 48%); }
+a { color: inherit; text-decoration: none; }
+.page-shell { max-width: 1120px; min-height: 100vh; margin: 0 auto; padding: 0 36px; display: flex; flex-direction: column; }
+.topbar { display: flex; justify-content: space-between; align-items: center; padding: 26px 0; border-bottom: 1px solid #27334a; }
+.brand { display: flex; align-items: center; gap: 12px; font-weight: 700; letter-spacing: .01em; }
+.brand-mark { width: 38px; height: 38px; border: 1px solid #72d6c1; border-radius: 11px; color: #72d6c1; display: grid; place-items: center; font-size: 21px; }
+.brand-subtitle { display: block; margin-top: 2px; color: #8795ad; font-size: 9px; letter-spacing: .22em; }
+.status-pill { display: flex; align-items: center; gap: 8px; color: #b3c2d7; font-size: 12px; }
+.status-pill span { width: 7px; height: 7px; border-radius: 50%; background: #72d6c1; box-shadow: 0 0 12px #72d6c1; }
+.welcome-card { flex: 1; display: flex; flex-direction: column; justify-content: center; padding: 84px 0 120px; max-width: 760px; }
+.eyebrow { color: #72d6c1; font-weight: 700; letter-spacing: .18em; font-size: 11px; }
+h1 { margin: 18px 0; max-width: 700px; font-size: clamp(44px, 8vw, 84px); line-height: .98; letter-spacing: -.065em; }
+h1 span { color: #72d6c1; }
+.welcome-card p { max-width: 630px; color: #a4b2c8; font-size: 17px; line-height: 1.7; }
+.welcome-actions { display: flex; align-items: center; gap: 22px; margin-top: 28px; flex-wrap: wrap; }
+.primary-button { padding: 13px 17px; border-radius: 7px; color: #08131b; background: #72d6c1; font-weight: 700; }
+.primary-button span { padding-left: 14px; }
+.muted-note, footer { color: #8795ad; font-size: 12px; }
+footer { border-top: 1px solid #27334a; padding: 20px 0; }
+.text-link { color: #72d6c1; }
+@media (max-width: 560px) { .page-shell { padding: 0 20px; } .status-pill { display: none; } .welcome-card { padding: 70px 0 100px; } }

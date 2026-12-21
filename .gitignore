@@ -1,0 +1,9 @@
+.env
+.env.*.local
+node_modules/
+*.tsbuildinfo
+apps/web/dist/
+target/
+coverage/
+playwright-report/
+test-results/
