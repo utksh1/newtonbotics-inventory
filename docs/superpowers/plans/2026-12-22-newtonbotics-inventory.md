@@ -584,8 +584,9 @@ git commit -m "feat(inventory): RBAC middleware, idempotency, component CRUD and
 
 **Files:**
 - Create: `apps/api/src/services/images.rs`, `apps/api/src/services/csv_export.rs`, `apps/api/tests/images_and_csv.rs`
-- Create: `apps/api/tests/fixtures/one-pixel.png`
-- Modify: `apps/api/src/routes/admin_inventory.rs`, `apps/api/src/lib.rs`
+- Create: `apps/api/tests/fixtures/one-pixel.png`, `one-pixel.jpg`, `one-pixel.webp`
+- Modify: `apps/api/src/lib.rs`, `apps/api/src/routes/mod.rs`
+- Create: `apps/api/src/routes/media_exports.rs`
 
 **Interfaces:**
 - Consumes: `PgPool`, `require_role(Role::Admin)`, `require_active_auth` (Tasks 2–7).
@@ -595,7 +596,7 @@ git commit -m "feat(inventory): RBAC middleware, idempotency, component CRUD and
   - `sanitize_csv_cell(s: &str) -> String` prefixing leading `=`, `+`, `-`, `@`, `\t`, `\r` with `'`
   - Routes: `GET /api/admin/export/inventory.csv`, `GET /api/admin/export/transactions.csv`, `GET /api/admin/export/overdue.csv` (`Content-Type: text/csv; charset=utf-8`, `Content-Disposition: attachment`).
 
-- [ ] **Step 1: Write failing tests for Review Focus #5 (magic bytes, size cap, CSV injection)**
+- [x] **Step 1: Write failing tests for Review Focus #5 (magic bytes, size cap, CSV injection)**
 
 ```rust
 // apps/api/tests/images_and_csv.rs
@@ -641,21 +642,21 @@ async fn inventory_csv_export_neutralizes_formula_injection() {
 }
 ```
 
-- [ ] **Step 2: Run to verify tests fail**
+- [x] **Step 2: Run to verify tests fail**
 
 Run: `cargo test --manifest-path apps/api/Cargo.toml --test images_and_csv`
 Expected: FAIL — image upload and CSV endpoints missing.
 
-- [ ] **Step 3: Implement `images.rs`, `csv_export.rs`, and wire routes**
+- [x] **Step 3: Implement `images.rs`, `csv_export.rs`, and wire routes**
 
 Use `axum::extract::DefaultBodyLimit::max(2 * 1024 * 1024 + 64 * 1024)` on the upload route, verify supported file structure (not just the first signature bytes), upsert into `component_images`, and implement `csv::Writer` over sanitized text fields. Preserve numeric CSV columns as numeric cells; formula-escape text cells while still neutralizing formula-like strings beginning with `=`, `+`, `-`, `@`, tab, or carriage return.
 
-- [ ] **Step 4: Run tests to verify they pass**
+- [x] **Step 4: Run tests to verify they pass**
 
 Run: `cargo test --manifest-path apps/api/Cargo.toml --test images_and_csv`
 Expected: PASS — spoofed SVG rejected, valid PNG served with `nosniff`, formula cells escaped.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add apps/api/src apps/api/tests

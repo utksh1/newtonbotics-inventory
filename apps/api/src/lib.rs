@@ -59,6 +59,7 @@ pub fn build_router(state: AppState) -> Router {
         .merge(routes::onboarding::router())
         .merge(routes::admin_signups::router())
         .merge(routes::admin_inventory::router())
+        .merge(routes::media_exports::router())
         .with_state(state)
         .layer(middleware::from_fn(auth::csrf::csrf_guard))
         .layer(TraceLayer::new_for_http());

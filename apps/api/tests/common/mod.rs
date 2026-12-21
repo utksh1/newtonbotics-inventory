@@ -77,6 +77,7 @@ pub struct TestResponse {
     pub status: axum::http::StatusCode,
     pub json: Value,
     headers: HeaderMap,
+    body: Vec<u8>,
 }
 
 pub async fn spawn_test_app() -> TestApp {
@@ -199,6 +200,34 @@ impl TestApp {
             .header("x-requested-with", "fetch")
             .body(Body::empty())
             .expect("test request is valid");
+        self.send(request).await
+    }
+
+    pub async fn upload_image(
+        &self,
+        path: &str,
+        cookie: &str,
+        mime_type: &str,
+        bytes: &[u8],
+    ) -> TestResponse {
+        let boundary = "newtonbotics-test-boundary";
+        let mut body = format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"upload\"\r\nContent-Type: {mime_type}\r\n\r\n"
+        )
+        .into_bytes();
+        body.extend_from_slice(bytes);
+        body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+        let request = Request::builder()
+            .method("POST")
+            .uri(path)
+            .header("cookie", cookie)
+            .header("x-requested-with", "fetch")
+            .header(
+                "content-type",
+                format!("multipart/form-data; boundary={boundary}"),
+            )
+            .body(Body::from(body))
+            .expect("multipart test request is valid");
         self.send(request).await
     }
 
@@ -358,6 +387,7 @@ impl TestApp {
             status,
             json,
             headers,
+            body: body.to_vec(),
         }
     }
 
@@ -524,5 +554,17 @@ impl TestResponse {
             .and_then(|value| value.to_str().ok())
             .expect("response has a Location header")
             .to_owned()
+    }
+
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers.get(name).and_then(|value| value.to_str().ok())
+    }
+
+    pub fn text(&self) -> String {
+        String::from_utf8_lossy(&self.body).into_owned()
+    }
+
+    pub fn bytes(&self) -> &[u8] {
+        &self.body
     }
 }
