@@ -21,6 +21,8 @@ pub struct AppState {
     pub pool: PgPool,
     pub redis: cache::RedisStore,
     pub mailer: Arc<dyn mailer::Mailer>,
+    pub google_oauth: Arc<dyn auth::oauth::GoogleOAuthClient>,
+    pub webauthn: Arc<webauthn_rs::prelude::Webauthn>,
 }
 
 #[derive(Serialize)]

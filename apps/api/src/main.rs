@@ -1,7 +1,14 @@
 use newtonbotics_api::{
-    AppState, build_router, cache::RedisStore, config::Config, db::init_pool, mailer::create_mailer,
+    AppState,
+    auth::{oauth::GoogleOAuth, passkey::build_webauthn},
+    build_router,
+    cache::RedisStore,
+    config::Config,
+    db::init_pool,
+    mailer::create_mailer,
 };
 use redis::Client;
+use std::sync::Arc;
 use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
@@ -19,6 +26,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .await?;
     let redis = RedisStore::new(manager);
     let mailer = create_mailer(&config)?;
+    let google_oauth = Arc::new(GoogleOAuth::new(config.clone()));
+    let webauthn =
+        Arc::new(build_webauthn(&config.app_base_url).map_err(|error| {
+            std::io::Error::new(std::io::ErrorKind::InvalidInput, error.message)
+        })?);
     let listener = tokio::net::TcpListener::bind(config.listen_addr()).await?;
     tracing::info!(address = %listener.local_addr()?, "API listening");
     axum::serve(
@@ -28,6 +40,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             pool,
             redis,
             mailer,
+            google_oauth,
+            webauthn,
         }),
     )
     .await?;

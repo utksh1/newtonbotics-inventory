@@ -4,6 +4,7 @@ import Register from './pages/auth/Register'
 import VerifyEmail from './pages/auth/VerifyEmail'
 import MagicLink from './pages/auth/MagicLink'
 import ResetPassword from './pages/auth/ResetPassword'
+import Profile from './pages/member/Profile'
 
 function Home() {
   return (
@@ -42,6 +43,7 @@ export default function App() {
     <Route path="/verify-email" element={<VerifyEmail />} />
     <Route path="/auth/magic" element={<MagicLink />} />
     <Route path="/auth/reset-password" element={<ResetPassword />} />
+    <Route path="/profile" element={<Profile />} />
     <Route path="*" element={<NotReady />} />
   </Routes>
 }

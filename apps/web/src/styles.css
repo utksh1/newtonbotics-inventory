@@ -37,6 +37,20 @@ footer { border-top: 1px solid #27334a; padding: 20px 0; }
 .quiet-button { width: 100%; padding: 12px; border: 1px solid #40516a; border-radius: 8px; color: #b9c8dd; background: transparent; cursor: pointer; font: inherit; }
 .member-login-link { width: auto; }
 .quiet-button:disabled { opacity: .5; cursor: not-allowed; }
+.google-sign-in { display: block; margin-top: 10px; text-align: center; text-decoration: none; }
+.profile-details { display: grid; gap: 12px; margin: 24px 0 32px; }
+.profile-details div { display: flex; justify-content: space-between; gap: 16px; padding-bottom: 10px; border-bottom: 1px solid #27334a; }
+.profile-details dt { color: #91a2bb; }
+.profile-details dd { margin: 0; text-align: right; }
+.profile-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.profile-section-heading h2 { margin: 6px 0 0; font-size: 22px; }
+.profile-password { margin-top: 34px; padding-top: 24px; border-top: 1px solid #27334a; }
+.profile-password h2 { margin: 7px 0 14px; font-size: 22px; }
+.compact-button { width: auto; padding: 10px 14px; white-space: nowrap; }
+.passkey-list { margin: 18px 0 0; padding: 0; list-style: none; }
+.passkey-list li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid #27334a; }
+.passkey-label-input { width: min(40vw, 160px); padding: 8px; border: 1px solid #40516a; border-radius: 6px; color: #e6edf7; background: #101a2a; font: inherit; }
+.text-button { padding: 4px; border: 0; color: #ffb5aa; background: transparent; cursor: pointer; font: inherit; }
 .magic-form { margin-top: 10px; }
 .form-notice, .form-error { margin: 16px 0 0; padding: 11px 13px; border-radius: 7px; font-size: 13px; line-height: 1.5; }
 .form-notice { border: 1px solid rgba(114, 214, 193, .35); color: #a2ecda; background: rgba(114, 214, 193, .08); }

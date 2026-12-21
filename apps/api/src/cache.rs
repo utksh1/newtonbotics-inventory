@@ -224,7 +224,7 @@ impl RedisStore {
         let mut connection = self.manager.clone();
         let value = serde_json::to_string(value)?;
         redis::cmd("SET")
-            .arg(self.key(&format!("ephemeral:{key}")))
+            .arg(self.key(key))
             .arg(value)
             .arg("EX")
             .arg(ttl_secs.max(1))
@@ -239,7 +239,7 @@ impl RedisStore {
     ) -> Result<Option<T>, RedisStoreError> {
         let mut connection = self.manager.clone();
         let value: Option<String> = redis::cmd("GETDEL")
-            .arg(self.key(&format!("ephemeral:{key}")))
+            .arg(self.key(key))
             .query_async(&mut connection)
             .await?;
         value

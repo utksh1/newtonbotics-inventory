@@ -7,7 +7,15 @@ use axum::{
 };
 use http_body_util::BodyExt;
 use newtonbotics_api::{
-    AppState, build_router, cache::RedisStore, config::Config, mailer::RecordingMailer,
+    AppState,
+    auth::{
+        oauth::{GoogleOAuthClient, GoogleUserInfo},
+        passkey::build_webauthn,
+    },
+    build_router,
+    cache::RedisStore,
+    config::Config,
+    mailer::RecordingMailer,
 };
 use redis::Client;
 use serde_json::Value;
@@ -16,6 +24,7 @@ use sqlx::{
     postgres::{PgConnectOptions, PgPoolOptions},
 };
 use std::{str::FromStr, sync::Arc};
+use tokio::sync::Mutex;
 use tower::ServiceExt;
 
 pub struct TestApp {
@@ -26,6 +35,42 @@ pub struct TestApp {
     pub redis: RedisStore,
     pub mailer: RecordingMailer,
     pub redis_prefix: String,
+    google_stub: StubGoogleOAuth,
+    cookie_jar: std::sync::Mutex<String>,
+}
+
+#[derive(Clone, Default)]
+struct StubGoogleOAuth {
+    user: Arc<Mutex<Option<GoogleUserInfo>>>,
+}
+
+#[async_trait::async_trait]
+impl GoogleOAuthClient for StubGoogleOAuth {
+    fn authorization_url(
+        &self,
+        state: &str,
+        challenge: &str,
+        nonce: &str,
+    ) -> Result<String, newtonbotics_api::error::AppError> {
+        Ok(format!(
+            "https://google.example.test/auth?state={state}&code_challenge={challenge}&nonce={nonce}"
+        ))
+    }
+
+    async fn exchange_and_verify_id_token(
+        &self,
+        _code: &str,
+        _pkce_verifier: &str,
+        _expected_nonce: &str,
+    ) -> Result<GoogleUserInfo, newtonbotics_api::error::AppError> {
+        self.user.lock().await.clone().ok_or_else(|| {
+            newtonbotics_api::error::AppError::new(
+                axum::http::StatusCode::BAD_REQUEST,
+                "INVALID_TOKEN",
+                "Google sign-in could not be verified",
+            )
+        })
+    }
 }
 
 pub struct TestResponse {
@@ -67,6 +112,9 @@ pub async fn spawn_test_app() -> TestApp {
     let redis_prefix = format!("test:{}", uuid::Uuid::new_v4().simple());
     let redis = RedisStore::with_prefix(manager, redis_prefix.clone());
     let mailer = RecordingMailer::default();
+    let google_stub = StubGoogleOAuth::default();
+    let webauthn =
+        Arc::new(build_webauthn("http://localhost:5173").expect("WebAuthn test RP is valid"));
     let router = build_router(AppState {
         config: Config {
             database_url: database_url.clone(),
@@ -86,6 +134,8 @@ pub async fn spawn_test_app() -> TestApp {
         pool: pool.clone(),
         redis: redis.clone(),
         mailer: Arc::new(mailer.clone()),
+        google_oauth: Arc::new(google_stub.clone()),
+        webauthn,
     });
     TestApp {
         router,
@@ -95,6 +145,8 @@ pub async fn spawn_test_app() -> TestApp {
         redis,
         mailer,
         redis_prefix,
+        google_stub,
+        cookie_jar: std::sync::Mutex::new(String::new()),
     }
 }
 
@@ -139,6 +191,84 @@ impl TestApp {
         self.send(request).await
     }
 
+    pub async fn delete_with_cookie(&self, path: &str, cookie: &str) -> TestResponse {
+        let request = Request::builder()
+            .method("DELETE")
+            .uri(path)
+            .header("cookie", cookie)
+            .header("x-requested-with", "fetch")
+            .body(Body::empty())
+            .expect("test request is valid");
+        self.send(request).await
+    }
+
+    pub async fn patch_with_cookie(&self, path: &str, cookie: &str, json: Value) -> TestResponse {
+        let request = Request::builder()
+            .method("PATCH")
+            .uri(path)
+            .header("cookie", cookie)
+            .header("content-type", "application/json")
+            .header("x-requested-with", "fetch")
+            .body(Body::from(
+                serde_json::to_vec(&json).expect("JSON serializes"),
+            ))
+            .expect("test request is valid");
+        self.send(request).await
+    }
+
+    pub async fn get_with_jar(&self, path: &str) -> TestResponse {
+        let cookie = self
+            .cookie_jar
+            .lock()
+            .expect("cookie jar lock is available")
+            .clone();
+        self.get_with_cookie(path, &cookie).await
+    }
+
+    pub async fn stub_google_user(&self, sub: &str, email: &str, email_verified: bool, name: &str) {
+        *self.google_stub.user.lock().await = Some(GoogleUserInfo {
+            sub: sub.to_owned(),
+            email: email.to_owned(),
+            email_verified,
+            name: name.to_owned(),
+        });
+    }
+
+    pub async fn complete_google_oauth(&self) -> TestResponse {
+        let start = self.get("/api/auth/google/start").await;
+        let location = start.location();
+        let authorization = url::Url::parse(&location).expect("stub authorization URL is valid");
+        let state = authorization
+            .query_pairs()
+            .find(|(key, _)| key == "state")
+            .map(|(_, value)| value.to_string())
+            .expect("Google authorization URL has state");
+        self.get(&format!(
+            "/api/auth/google/callback?code=test-code&state={state}"
+        ))
+        .await
+    }
+
+    pub async fn seed_active_user_session(&self, email: &str, name: &str) -> String {
+        let user_id = uuid::Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO user_accounts (id, email, email_verified, name, role, account_status) \
+             VALUES ($1, $2, true, $3, 'MEMBER', 'ACTIVE')",
+        )
+        .bind(user_id)
+        .bind(email.to_lowercase())
+        .bind(name)
+        .execute(&self.pool)
+        .await
+        .expect("active user fixture can be inserted");
+        let (raw_token, token_hash) = newtonbotics_api::auth::tokens::generate_opaque_token();
+        self.redis
+            .put_user_session(&token_hash, user_id, 3600)
+            .await
+            .expect("active user fixture session can be stored");
+        format!("nb_session={raw_token}")
+    }
+
     pub async fn last_email_token(&self, link_prefix: &str) -> String {
         let messages = self.mailer.messages().await;
         let message = messages.last().expect("an email was sent");
@@ -169,6 +299,18 @@ impl TestApp {
             .expect("router response is valid");
         let status = response.status();
         let headers = response.headers().clone();
+        if let Some(cookie) = headers
+            .get(axum::http::header::SET_COOKIE)
+            .and_then(|v| v.to_str().ok())
+        {
+            let pair = cookie.split(';').next().unwrap_or_default().to_owned();
+            if pair.starts_with("nb_session=") {
+                *self
+                    .cookie_jar
+                    .lock()
+                    .expect("cookie jar lock is available") = pair;
+            }
+        }
         let body = response
             .into_body()
             .collect()
@@ -338,5 +480,13 @@ impl TestResponse {
                     .then(|| pair.to_owned())
             })
             .expect("response sets the requested cookie")
+    }
+
+    pub fn location(&self) -> String {
+        self.headers
+            .get(axum::http::header::LOCATION)
+            .and_then(|value| value.to_str().ok())
+            .expect("response has a Location header")
+            .to_owned()
     }
 }

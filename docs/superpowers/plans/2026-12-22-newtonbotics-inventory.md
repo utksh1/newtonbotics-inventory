@@ -353,7 +353,7 @@ git commit -m "feat(auth): email verification, password login, magic links, pass
 **Interfaces:**
 - Consumes: `RedisStore`, `require_auth`, `require_active_auth` (Tasks 3–4).
 - Produces:
-  - `GoogleOAuthClient` trait (`exchange_and_verify_id_token(code, pkce_verifier) -> Result<GoogleUserInfo { sub, email, email_verified, name }, AppError>`) with live OIDC implementation (`oauth2` + Google JWKS/userinfo) and stubbable trait in `AppState` for tests
+  - `GoogleOAuthClient` trait (`exchange_and_verify_id_token(code, pkce_verifier, expected_nonce) -> Result<GoogleUserInfo { sub, email, email_verified, name }, AppError>`) with live OIDC implementation (`oauth2` + RS256 Google JWKS signature, issuer, audience, expiry, and nonce checks) and stubbable trait in `AppState` for tests
   - Routes:
     - `GET /api/auth/google/start` -> stores `{ pkce_verifier, nonce }` in Redis `oauth:<state>` (600 s), redirects to Google
     - `GET /api/auth/google/callback?code=&state=` -> verifies `email_verified`, deletes any `UNVERIFIED` row squatting on that email (**Review Focus #1**), matches `google_sub` or verified `email` or pre-enrolled `members.email`, else creates `ONBOARDING` user, sets `nb_session`, redirects to `/my` or `/onboarding`
@@ -361,9 +361,10 @@ git commit -m "feat(auth): email verification, password login, magic links, pass
     - `POST /api/auth/passkey/register/finish { ceremonyId, credential, label }` -> verifies via `webauthn-rs`, inserts into `passkey_credentials`
     - `POST /api/auth/passkey/login/start { email? }` -> discovers allowed credentials (or resident keys), stores `PasskeyAuthentication` in Redis `webauthn:<ceremony_id>`
     - `POST /api/auth/passkey/login/finish { ceremonyId, credential }` -> verifies signature & updates `counter`/`last_used_at`, issues `nb_session`
+    - `PATCH /api/auth/passkey/:id { label }` -> `require_auth`, renames own passkey.
     - `DELETE /api/auth/passkey/:id` -> `require_auth`, removes own passkey.
 
-- [ ] **Step 1: Write failing tests (including Review Focus #1 anti-squatting)**
+- [x] **Step 1: Write failing tests (including Review Focus #1 anti-squatting)**
 
 ```rust
 // apps/api/tests/auth_oauth_passkey.rs
@@ -390,26 +391,26 @@ async fn unverified_password_signup_cannot_block_or_hijack_google_oauth() {
 #[tokio::test]
 async fn passkey_register_login_and_delete_ceremony() {
     let app = common::spawn_test_app().await;
-    // Seed ACTIVE user, drive software WebAuthn authenticator against /passkey/register/{start,finish},
-    // verify login/{start,finish} issues valid nb_session, then DELETE /api/auth/passkey/:id removes it.
+    // Use webauthn-authenticator-rs SoftPasskey to register, authenticate, rename, and delete
+    // through the HTTP routes; assert login issues an nb_session accepted by /api/auth/me.
 }
 ```
 
-- [ ] **Step 2: Run to verify tests fail**
+- [x] **Step 2: Run to verify tests fail**
 
 Run: `cargo test --manifest-path apps/api/Cargo.toml --test auth_oauth_passkey`
 Expected: FAIL — OAuth and Passkey routes missing.
 
-- [ ] **Step 3: Implement `oauth.rs`, `passkey.rs`, `Profile.tsx` (`@simplewebauthn/browser`), and Google/Passkey buttons on `Login.tsx`**
+- [x] **Step 3: Implement `oauth.rs`, `passkey.rs`, `Profile.tsx` (`@simplewebauthn/browser`), and Google/Passkey buttons on `Login.tsx`**
 
-Derive `rp_id` and `rp_origin` from `Config.app_base_url`. Verify `email_verified == true` from Google OAuth before linking. On `DELETE /api/auth/passkey/:id`, verify `user_id == actor.user_id`.
+Derive `rp_id` and `rp_origin` from `Config.app_base_url`. Verify Google ID token signature and claims, then require `email_verified == true` before linking. Keep OAuth and WebAuthn state single-use in Redis. Restrict passkey rename and delete to the account owner. The profile page supports passkey add, rename, delete, and password change.
 
-- [ ] **Step 4: Run tests and typecheck to verify they pass**
+- [x] **Step 4: Run tests and typecheck to verify they pass**
 
 Run: `cargo test --manifest-path apps/api/Cargo.toml --test auth_oauth_passkey && npm run typecheck`
 Expected: PASS — anti-squatting and WebAuthn ceremonies green.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add apps/api/src apps/api/tests apps/web/src

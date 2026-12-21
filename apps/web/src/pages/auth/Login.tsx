@@ -1,5 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
+import { startAuthentication } from '@simplewebauthn/browser'
 import { apiFetch, ApiError } from '../../api'
 
 export default function Login() {
@@ -31,6 +32,27 @@ export default function Login() {
     }
   }
 
+  async function signInWithPasskey() {
+    setError('')
+    setNotice('')
+    try {
+      const start = await apiFetch<{ ceremonyId: string; challenge: object }>('/auth/passkey/login/start', {
+        method: 'POST',
+        body: JSON.stringify({ email }),
+      })
+      const credential = await startAuthentication({
+        optionsJSON: start.challenge as Parameters<typeof startAuthentication>[0]['optionsJSON'],
+      })
+      await apiFetch('/auth/passkey/login/finish', {
+        method: 'POST',
+        body: JSON.stringify({ ceremonyId: start.ceremonyId, credential }),
+      })
+      setNotice('You are signed in.')
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : 'Passkey sign-in was cancelled or could not be completed.')
+    }
+  }
+
   return (
     <AuthShell eyebrow="MEMBER ACCESS" title="Welcome back." intro="Sign in to check your lab rentals and requests.">
       <form className="auth-form" onSubmit={signIn}>
@@ -41,11 +63,12 @@ export default function Login() {
       <form className="magic-form" onSubmit={requestMagicLink}>
         <button className="quiet-button" type="submit" disabled={!email}>Email me a sign-in link</button>
       </form>
+      <button className="quiet-button" type="button" onClick={signInWithPasskey} disabled={!email}>Sign in with a passkey</button>
+      <a className="quiet-button google-sign-in" href="/api/auth/google/start">Continue with Google</a>
       {notice && <p className="form-notice" role="status">{notice}</p>}
       {error && <p className="form-error" role="alert">{error}</p>}
       <p className="auth-footnote">New to NewtonBotics? <Link to="/register">Create an account</Link></p>
       <p className="auth-footnote"><Link to="/auth/reset-password">Forgot your password?</Link></p>
-      <p className="auth-footnote dim">Google sign-in and passkeys will be added in the next auth task.</p>
     </AuthShell>
   )
 }

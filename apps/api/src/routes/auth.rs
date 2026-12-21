@@ -1,8 +1,9 @@
 use axum::{
     Json, Router,
-    extract::{State, rejection::JsonRejection},
+    extract::{Query, State, rejection::JsonRejection},
     http::{HeaderMap, HeaderValue, StatusCode, header},
-    routing::{get, post},
+    response::Response,
+    routing::{delete, get, post},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -32,6 +33,242 @@ pub fn router() -> Router<AppState> {
         .route("/api/auth/forgot-password", post(forgot_password))
         .route("/api/auth/reset-password", post(reset_password))
         .route("/api/auth/change-password", post(change_password))
+        .route("/api/auth/google/start", get(google_start))
+        .route("/api/auth/google/callback", get(google_callback))
+        .route(
+            "/api/auth/passkey/register/start",
+            post(crate::auth::passkey::register_start),
+        )
+        .route(
+            "/api/auth/passkey/register/finish",
+            post(crate::auth::passkey::register_finish),
+        )
+        .route(
+            "/api/auth/passkey/login/start",
+            post(crate::auth::passkey::login_start),
+        )
+        .route(
+            "/api/auth/passkey/login/finish",
+            post(crate::auth::passkey::login_finish),
+        )
+        .route(
+            "/api/auth/passkey/{id}",
+            delete(crate::auth::passkey::delete).patch(crate::auth::passkey::rename),
+        )
+}
+
+#[derive(Serialize, Deserialize)]
+struct OAuthState {
+    pkce_verifier: String,
+    nonce: String,
+}
+
+#[derive(Deserialize)]
+struct OAuthCallbackQuery {
+    code: Option<String>,
+    state: Option<String>,
+    error: Option<String>,
+}
+
+async fn google_start(State(state): State<AppState>) -> Result<Response, AppError> {
+    let (raw_state, _) = generate_opaque_token();
+    let (challenge, verifier) = crate::auth::oauth::create_pkce_pair();
+    let (nonce, _) = generate_opaque_token();
+    let authorization_url = state
+        .google_oauth
+        .authorization_url(&raw_state, &challenge, &nonce)?;
+    state
+        .redis
+        .put_ephemeral_json(
+            &format!("oauth:{raw_state}"),
+            &OAuthState {
+                pkce_verifier: verifier,
+                nonce,
+            },
+            600,
+        )
+        .await
+        .map_err(|_| AppError::unavailable("OAuth state store is unavailable"))?;
+    let mut response = Response::new(axum::body::Body::empty());
+    *response.status_mut() = StatusCode::FOUND;
+    response
+        .headers_mut()
+        .insert(header::LOCATION, header_value(&authorization_url)?);
+    Ok(response)
+}
+
+async fn google_callback(
+    State(state): State<AppState>,
+    Query(query): Query<OAuthCallbackQuery>,
+) -> Result<Response, AppError> {
+    if query.error.is_some() {
+        return Err(AppError::new(
+            StatusCode::BAD_REQUEST,
+            "OAUTH_DENIED",
+            "Google sign-in was cancelled",
+        ));
+    }
+    let raw_state = query.state.ok_or_else(|| {
+        AppError::new(
+            StatusCode::BAD_REQUEST,
+            "INVALID_TOKEN",
+            "Google sign-in state is missing",
+        )
+    })?;
+    let code = query.code.ok_or_else(|| {
+        AppError::new(
+            StatusCode::BAD_REQUEST,
+            "INVALID_TOKEN",
+            "Google authorization code is missing",
+        )
+    })?;
+    let ceremony: OAuthState = state
+        .redis
+        .take_ephemeral_json(&format!("oauth:{raw_state}"))
+        .await
+        .map_err(|_| AppError::unavailable("OAuth state store is unavailable"))?
+        .ok_or_else(|| {
+            AppError::new(
+                StatusCode::BAD_REQUEST,
+                "INVALID_TOKEN",
+                "Google sign-in state is invalid or expired",
+            )
+        })?;
+    let google_user = state
+        .google_oauth
+        .exchange_and_verify_id_token(&code, &ceremony.pkce_verifier, &ceremony.nonce)
+        .await?;
+    if !google_user.email_verified {
+        return Err(AppError::new(
+            StatusCode::FORBIDDEN,
+            "EMAIL_UNVERIFIED",
+            "Google did not verify this email address",
+        ));
+    }
+    let email = normalize_email(&google_user.email)?;
+    let user_id = link_google_account(&state, &google_user.sub, &email, &google_user.name).await?;
+    let (user, cookie) = create_session(&state, user_id).await?;
+    let destination = if user.account_status == "ACTIVE" {
+        "/my"
+    } else {
+        "/onboarding"
+    };
+    let mut response = Response::new(axum::body::Body::empty());
+    *response.status_mut() = StatusCode::FOUND;
+    response
+        .headers_mut()
+        .insert(header::LOCATION, HeaderValue::from_static(destination));
+    response
+        .headers_mut()
+        .insert(header::SET_COOKIE, header_value(&cookie)?);
+    Ok(response)
+}
+
+async fn link_google_account(
+    state: &AppState,
+    google_sub: &str,
+    email: &str,
+    google_name: &str,
+) -> Result<Uuid, AppError> {
+    let mut tx = state.pool.begin().await.map_err(db_unavailable)?;
+    let linked: Option<(Uuid, String)> = sqlx::query_as(
+        "SELECT id, account_status::text FROM user_accounts WHERE google_sub = $1 FOR UPDATE",
+    )
+    .bind(google_sub)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(db_unavailable)?;
+    if let Some((id, status)) = linked {
+        ensure_oauth_status_allowed(&status)?;
+        let conflicting: Option<Uuid> =
+            sqlx::query_scalar("SELECT id FROM user_accounts WHERE email = $1 AND id <> $2")
+                .bind(email)
+                .bind(id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db_unavailable)?;
+        if conflicting.is_some() {
+            return Err(oauth_account_conflict());
+        }
+        sqlx::query("UPDATE user_accounts SET email = $2, email_verified = true, updated_at = now() WHERE id = $1")
+            .bind(id).bind(email).execute(&mut *tx).await.map_err(db_unavailable)?;
+        tx.commit().await.map_err(db_unavailable)?;
+        return Ok(id);
+    }
+
+    // An unverified password signup does not own the address. Remove it before linking the
+    // verified Google identity so the squatter's password and tokens cannot survive.
+    sqlx::query("DELETE FROM user_accounts WHERE email = $1 AND email_verified = false AND account_status = 'UNVERIFIED'")
+        .bind(email).execute(&mut *tx).await.map_err(db_unavailable)?;
+
+    let account: Option<(Uuid, String, Option<String>)> = sqlx::query_as(
+        "SELECT id, account_status::text, google_sub FROM user_accounts WHERE email = $1 AND email_verified = true FOR UPDATE",
+    ).bind(email).fetch_optional(&mut *tx).await.map_err(db_unavailable)?;
+    if let Some((id, status, existing_sub)) = account {
+        ensure_oauth_status_allowed(&status)?;
+        if existing_sub.as_deref().is_some_and(|sub| sub != google_sub) {
+            return Err(oauth_account_conflict());
+        }
+        sqlx::query("UPDATE user_accounts SET google_sub = $2, updated_at = now() WHERE id = $1")
+            .bind(id)
+            .bind(google_sub)
+            .execute(&mut *tx)
+            .await
+            .map_err(db_unavailable)?;
+        tx.commit().await.map_err(db_unavailable)?;
+        return Ok(id);
+    }
+
+    let member: Option<(Uuid, String)> = sqlx::query_as(
+        "SELECT m.id, m.name FROM members m WHERE m.email = $1 AND m.status = 'ACTIVE' \
+         AND NOT EXISTS (SELECT 1 FROM user_accounts ua WHERE ua.member_id = m.id)",
+    )
+    .bind(email)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(db_unavailable)?;
+    let id = Uuid::new_v4();
+    let status = if member.is_some() {
+        "ACTIVE"
+    } else {
+        "ONBOARDING"
+    };
+    let name = member
+        .as_ref()
+        .map(|(_, name)| name.as_str())
+        .unwrap_or(google_name);
+    let member_id = member.as_ref().map(|(member_id, _)| *member_id);
+    sqlx::query(
+        "INSERT INTO user_accounts (id, email, email_verified, name, role, account_status, google_sub, member_id) \
+         VALUES ($1, $2, true, $3, 'MEMBER', $4::account_status, $5, $6)",
+    ).bind(id).bind(email).bind(name).bind(status).bind(google_sub).bind(member_id)
+        .execute(&mut *tx).await.map_err(db_unavailable)?;
+    tx.commit().await.map_err(db_unavailable)?;
+    Ok(id)
+}
+
+fn ensure_oauth_status_allowed(status: &str) -> Result<(), AppError> {
+    match status {
+        "ACTIVE" | "ONBOARDING" | "REJECTED" => Ok(()),
+        "INVITED" | "PENDING_APPROVAL" => Err(AppError::new(
+            StatusCode::FORBIDDEN,
+            "ACCOUNT_PENDING",
+            "This account is waiting for administrator action",
+        )),
+        _ => Err(AppError::new(
+            StatusCode::FORBIDDEN,
+            "FORBIDDEN",
+            "This account cannot sign in",
+        )),
+    }
+}
+
+fn oauth_account_conflict() -> AppError {
+    AppError::new(
+        StatusCode::CONFLICT,
+        "STATE_CONFLICT",
+        "This Google identity is already linked to another account",
+    )
 }
 
 #[derive(Deserialize)]
@@ -533,6 +770,15 @@ async fn create_session(state: &AppState, user_id: Uuid) -> Result<(PublicUser, 
     let cookie =
         format!("nb_session={raw_token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={ttl}{secure}");
     Ok((user, cookie))
+}
+
+pub(crate) async fn create_session_cookie(
+    state: &AppState,
+    user_id: Uuid,
+) -> Result<String, AppError> {
+    create_session(state, user_id)
+        .await
+        .map(|(_, cookie)| cookie)
 }
 
 async fn user_by_id(state: &AppState, user_id: Uuid) -> Result<PublicUser, AppError> {
