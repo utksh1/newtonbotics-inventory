@@ -205,7 +205,13 @@ pub(crate) async fn login_start(
         .fetch_optional(&state.pool)
         .await
         .map_err(db_error)?
-        .filter(|(_, email_verified, status)| *email_verified && status == "ACTIVE")
+        .filter(|(_, email_verified, status)| {
+            *email_verified
+                && matches!(
+                    status.as_str(),
+                    "ACTIVE" | "ONBOARDING" | "PENDING_APPROVAL" | "REJECTED"
+                )
+        })
         .ok_or_else(invalid_credentials)?;
         let rows: Vec<(Vec<u8>,)> =
             sqlx::query_as("SELECT public_key_cbor FROM passkey_credentials WHERE user_id = $1")
@@ -316,7 +322,13 @@ pub(crate) async fn login_finish(
             .fetch_optional(&state.pool)
             .await
             .map_err(db_error)?
-            .filter(|(_, _, verified, status)| *verified && status == "ACTIVE")
+            .filter(|(_, _, verified, status)| {
+                *verified
+                    && matches!(
+                        status.as_str(),
+                        "ACTIVE" | "ONBOARDING" | "PENDING_APPROVAL" | "REJECTED"
+                    )
+            })
             .ok_or_else(invalid_credentials)?;
             let key: Passkey = serde_json::from_slice(&row.1)
                 .map_err(|_| AppError::internal("Stored passkey is invalid"))?;
@@ -331,7 +343,8 @@ pub(crate) async fn login_finish(
         return Err(invalid_credentials());
     }
     let eligible: bool = sqlx::query_scalar(
-        "SELECT email_verified AND account_status = 'ACTIVE' FROM user_accounts WHERE id = $1",
+        "SELECT email_verified AND account_status IN ('ACTIVE', 'ONBOARDING', 'PENDING_APPROVAL', 'REJECTED') \
+         FROM user_accounts WHERE id = $1",
     )
     .bind(user_id)
     .fetch_optional(&state.pool)

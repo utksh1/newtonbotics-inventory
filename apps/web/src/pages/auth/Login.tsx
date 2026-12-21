@@ -1,9 +1,10 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { startAuthentication } from '@simplewebauthn/browser'
 import { apiFetch, ApiError } from '../../api'
 
 export default function Login() {
+  const navigate = useNavigate()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [notice, setNotice] = useState('')
@@ -14,8 +15,8 @@ export default function Login() {
     setError('')
     setNotice('')
     try {
-      await apiFetch('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) })
-      setNotice('You are signed in. Your member portal is coming next.')
+      const result = await apiFetch<{ user: { accountStatus: string; role: string } }>('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) })
+      navigateForAccount(result.user.accountStatus, result.user.role, navigate)
     } catch (cause) {
       setError(cause instanceof ApiError ? cause.message : 'Could not reach the server.')
     }
@@ -47,7 +48,8 @@ export default function Login() {
         method: 'POST',
         body: JSON.stringify({ ceremonyId: start.ceremonyId, credential }),
       })
-      setNotice('You are signed in.')
+      const result = await apiFetch<{ user: { accountStatus: string; role: string } }>('/auth/me')
+      navigateForAccount(result.user.accountStatus, result.user.role, navigate)
     } catch (cause) {
       setError(cause instanceof ApiError ? cause.message : 'Passkey sign-in was cancelled or could not be completed.')
     }
@@ -71,6 +73,20 @@ export default function Login() {
       <p className="auth-footnote"><Link to="/auth/reset-password">Forgot your password?</Link></p>
     </AuthShell>
   )
+}
+
+export function navigateForAccount(
+  accountStatus: string,
+  role: string,
+  navigate: ReturnType<typeof useNavigate>,
+) {
+  if (accountStatus === 'ACTIVE') {
+    navigate(role === 'ADMIN' ? '/admin' : '/profile', { replace: true })
+  } else if (accountStatus === 'ONBOARDING') {
+    navigate('/onboarding', { replace: true })
+  } else if (accountStatus === 'PENDING_APPROVAL' || accountStatus === 'REJECTED') {
+    navigate('/pending', { replace: true })
+  }
 }
 
 export function AuthShell({ eyebrow, title, intro, children }: { eyebrow: string; title: string; intro: string; children: ReactNode }) {

@@ -38,6 +38,7 @@ footer { border-top: 1px solid #27334a; padding: 20px 0; }
 .member-login-link { width: auto; }
 .quiet-button:disabled { opacity: .5; cursor: not-allowed; }
 .google-sign-in { display: block; margin-top: 10px; text-align: center; text-decoration: none; }
+.onboarding-edit-link { display: block; margin-top: 18px; text-align: center; text-decoration: none; }
 .profile-details { display: grid; gap: 12px; margin: 24px 0 32px; }
 .profile-details div { display: flex; justify-content: space-between; gap: 16px; padding-bottom: 10px; border-bottom: 1px solid #27334a; }
 .profile-details dt { color: #91a2bb; }

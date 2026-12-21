@@ -202,6 +202,11 @@ async fn soft_authenticator_can_register_sign_in_rename_and_delete_a_passkey() {
     assert_eq!(registered.status(), 200, "{:?}", registered.json());
     let passkey_id = registered.json()["id"].as_str().unwrap();
 
+    sqlx::query("UPDATE user_accounts SET account_status = 'PENDING_APPROVAL' WHERE email = 'webauthn@club.edu'")
+        .execute(&app.pool)
+        .await
+        .unwrap();
+
     let login_start = app
         .post(
             "/api/auth/passkey/login/start",
@@ -225,10 +230,9 @@ async fn soft_authenticator_can_register_sign_in_rename_and_delete_a_passkey() {
         .await;
     assert_eq!(logged_in.status(), 200, "{:?}", logged_in.json());
     let session = logged_in.cookie("nb_session");
-    assert_eq!(
-        app.get_with_cookie("/api/auth/me", &session).await.status(),
-        200
-    );
+    let me = app.get_with_cookie("/api/auth/me", &session).await;
+    assert_eq!(me.status(), 200);
+    assert_eq!(me.json()["user"]["accountStatus"], "PENDING_APPROVAL");
 
     let renamed = app
         .patch_with_cookie(

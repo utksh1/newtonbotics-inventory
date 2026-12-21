@@ -269,6 +269,21 @@ impl TestApp {
         format!("nb_session={raw_token}")
     }
 
+    pub async fn oauth_login_new_user(&self, sub: &str, email: &str, name: &str) -> String {
+        self.stub_google_user(sub, email, true, name).await;
+        self.complete_google_oauth().await.cookie("nb_session")
+    }
+
+    pub async fn login_seeded_admin(&self) -> String {
+        let user_id = self.seed_admin_user("admin@club.edu", "Lab Admin").await;
+        let (raw_token, token_hash) = newtonbotics_api::auth::tokens::generate_opaque_token();
+        self.redis
+            .put_user_session(&token_hash, user_id, 3600)
+            .await
+            .expect("admin fixture session can be stored");
+        format!("nb_session={raw_token}")
+    }
+
     pub async fn last_email_token(&self, link_prefix: &str) -> String {
         let messages = self.mailer.messages().await;
         let message = messages.last().expect("an email was sent");

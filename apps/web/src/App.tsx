@@ -5,6 +5,8 @@ import VerifyEmail from './pages/auth/VerifyEmail'
 import MagicLink from './pages/auth/MagicLink'
 import ResetPassword from './pages/auth/ResetPassword'
 import Profile from './pages/member/Profile'
+import Onboarding from './pages/auth/Onboarding'
+import PendingApproval from './pages/auth/PendingApproval'
 
 function Home() {
   return (
@@ -44,6 +46,8 @@ export default function App() {
     <Route path="/auth/magic" element={<MagicLink />} />
     <Route path="/auth/reset-password" element={<ResetPassword />} />
     <Route path="/profile" element={<Profile />} />
+    <Route path="/onboarding" element={<Onboarding />} />
+    <Route path="/pending" element={<PendingApproval />} />
     <Route path="*" element={<NotReady />} />
   </Routes>
 }

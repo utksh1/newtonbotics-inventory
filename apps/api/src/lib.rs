@@ -55,6 +55,8 @@ pub fn build_router(state: AppState) -> Router {
     let api = Router::new()
         .route("/api/health", get(health))
         .merge(routes::auth::router())
+        .merge(routes::onboarding::router())
+        .merge(routes::admin_signups::router())
         .with_state(state)
         .layer(middleware::from_fn(auth::csrf::csrf_guard))
         .layer(TraceLayer::new_for_http());

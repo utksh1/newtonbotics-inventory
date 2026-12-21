@@ -148,10 +148,10 @@ async fn google_callback(
     let email = normalize_email(&google_user.email)?;
     let user_id = link_google_account(&state, &google_user.sub, &email, &google_user.name).await?;
     let (user, cookie) = create_session(&state, user_id).await?;
-    let destination = if user.account_status == "ACTIVE" {
-        "/my"
-    } else {
-        "/onboarding"
+    let destination = match user.account_status.as_str() {
+        "ACTIVE" => "/my",
+        "PENDING_APPROVAL" => "/pending",
+        _ => "/onboarding",
     };
     let mut response = Response::new(axum::body::Body::empty());
     *response.status_mut() = StatusCode::FOUND;
@@ -249,8 +249,8 @@ async fn link_google_account(
 
 fn ensure_oauth_status_allowed(status: &str) -> Result<(), AppError> {
     match status {
-        "ACTIVE" | "ONBOARDING" | "REJECTED" => Ok(()),
-        "INVITED" | "PENDING_APPROVAL" => Err(AppError::new(
+        "ACTIVE" | "ONBOARDING" | "PENDING_APPROVAL" | "REJECTED" => Ok(()),
+        "INVITED" => Err(AppError::new(
             StatusCode::FORBIDDEN,
             "ACCOUNT_PENDING",
             "This account is waiting for administrator action",
@@ -317,9 +317,22 @@ struct PublicUser {
     role: String,
     account_status: String,
     member_id: Option<Uuid>,
+    pending_name: Option<String>,
+    pending_student_id: Option<String>,
+    rejection_reason: Option<String>,
 }
 
-type UserRow = (Uuid, String, String, String, String, Option<Uuid>);
+type UserRow = (
+    Uuid,
+    String,
+    String,
+    String,
+    String,
+    Option<Uuid>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+);
 
 async fn register(
     State(state): State<AppState>,
@@ -783,7 +796,7 @@ pub(crate) async fn create_session_cookie(
 
 async fn user_by_id(state: &AppState, user_id: Uuid) -> Result<PublicUser, AppError> {
     let row = sqlx::query_as::<_, UserRow>(
-        "SELECT id, email, name, role::text, account_status::text, member_id \
+        "SELECT id, email, name, role::text, account_status::text, member_id, pending_name, pending_student_id, rejection_reason \
          FROM user_accounts WHERE id = $1",
     )
     .bind(user_id)
@@ -798,6 +811,9 @@ async fn user_by_id(state: &AppState, user_id: Uuid) -> Result<PublicUser, AppEr
         role: row.3,
         account_status: row.4,
         member_id: row.5,
+        pending_name: row.6,
+        pending_student_id: row.7,
+        rejection_reason: row.8,
     })
 }
 

@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { apiFetch, ApiError } from '../../api'
-import { AuthShell } from './Login'
+import { AuthShell, navigateForAccount } from './Login'
 
 export default function MagicLink() {
+  const navigate = useNavigate()
   const [search] = useSearchParams()
   const [message, setMessage] = useState('Signing you in…')
   const [error, setError] = useState('')
@@ -18,10 +19,10 @@ export default function MagicLink() {
     }
     if (submitted.current) return
     submitted.current = true
-    apiFetch('/auth/magic-link/redeem', { method: 'POST', body: JSON.stringify({ token }) })
-      .then(() => setMessage('You are signed in. Your member portal is coming next.'))
+    apiFetch<{ user: { accountStatus: string; role: string } }>('/auth/magic-link/redeem', { method: 'POST', body: JSON.stringify({ token }) })
+      .then(({ user }) => navigateForAccount(user.accountStatus, user.role, navigate))
       .catch((cause: unknown) => setError(cause instanceof ApiError ? cause.message : 'Could not reach the server.'))
-  }, [search])
+  }, [navigate, search])
 
   return <AuthShell eyebrow="MAGIC LINK" title="Back to the lab." intro="This link can be used once and expires after 15 minutes.">{message && <p className="form-notice" role="status">{message}</p>}{error && <p className="form-error" role="alert">{error}</p>}<p className="auth-footnote"><Link to="/">Return home</Link></p></AuthShell>
 }

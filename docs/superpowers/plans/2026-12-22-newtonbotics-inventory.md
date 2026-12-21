@@ -424,7 +424,7 @@ git commit -m "feat(auth): Google OAuth PKCE, WebAuthn passkeys and member profi
 - Modify: `apps/api/src/lib.rs`, `apps/web/src/App.tsx`
 
 **Interfaces:**
-- Consumes: `require_auth`, `Mailer`, `AuditLog` pattern (Tasks 2–4).
+- Consumes: `require_auth`, `require_role(Role::Admin)`, `Mailer`, and the `audit_logs` table (Tasks 2–4 and shared RBAC helper).
 - Produces:
   - `POST /api/onboarding { name, studentId }` (`require_auth`, permitted when `account_status` is `ONBOARDING` or `REJECTED`): sets `pending_name`, `pending_student_id`, clears `rejection_reason`, transitions to `PENDING_APPROVAL` — **never** auto-links to existing `members`
   - `GET /api/admin/signups?status=PENDING_APPROVAL` (`ADMIN` only): returns pending signups plus `conflictingMember` if `pending_student_id` matches an existing `members.student_id`
@@ -432,18 +432,19 @@ git commit -m "feat(auth): Google OAuth PKCE, WebAuthn passkeys and member profi
   - `POST /api/admin/signups/:id/reject { reason }`: sets `REJECTED` + `rejection_reason`, sends Gmail rejection email, writes `AuditLog`
   - `Onboarding.tsx` (with optional Passkey setup step) and `PendingApproval.tsx` (shows rejection reason + "Edit & Resubmit" link to `/onboarding` when `REJECTED`).
 
-- [ ] **Step 1: Write the failing onboarding & approval tests**
+- [x] **Step 1: Write the failing onboarding & approval tests**
 
 ```rust
 // apps/api/tests/onboarding_approval.rs
 #[tokio::test]
-async fn new_user_onboarding_blocks_catalog_until_admin_approves_and_rejected_can_resubmit() {
+async fn onboarding_reject_resubmit_and_approve_as_new_member_with_card() {
     let app = common::spawn_test_app().await;
     let user_cookie = app.oauth_login_new_user("sub1", "new@club.edu", "New User").await;
-    assert_eq!(app.get_with_cookie("/api/components", &user_cookie).await.status(), 403);
+    let blocked = app.post_with_cookie("/api/auth/change-password", serde_json::json!({ "newPassword": "first password 123" }), Some(&user_cookie)).await;
+    assert_eq!(blocked.status(), 403);
 
     // Submit onboarding with a typo in studentId
-    let ob = app.post_with_cookie("/api/onboarding", &user_cookie, serde_json::json!({ "name": "New User", "studentId": "TYPO-1" })).await;
+    let ob = app.post_with_cookie("/api/onboarding", serde_json::json!({ "name": "New User", "studentId": "TYPO-1" }), Some(&user_cookie)).await;
     assert_eq!(ob.status(), 200);
     assert_eq!(ob.json()["accountStatus"], "PENDING_APPROVAL");
 
@@ -452,32 +453,33 @@ async fn new_user_onboarding_blocks_catalog_until_admin_approves_and_rejected_ca
     let uid = signups["signups"][0]["id"].as_str().unwrap();
 
     // Reject with reason
-    app.post_with_cookie(&format!("/api/admin/signups/{uid}/reject"), &admin_cookie, serde_json::json!({ "reason": "Wrong student ID" })).await;
+    app.post_with_cookie(&format!("/api/admin/signups/{uid}/reject"), serde_json::json!({ "reason": "Wrong student ID" }), Some(&admin_cookie)).await;
     assert_eq!(app.get_with_cookie("/api/auth/me", &user_cookie).await.json()["user"]["accountStatus"], "REJECTED");
 
     // Resubmit fixed studentId -> PENDING_APPROVAL -> Admin approves as new member + card
-    app.post_with_cookie("/api/onboarding", &user_cookie, serde_json::json!({ "name": "New User", "studentId": "NB-55" })).await;
-    let approve = app.post_with_cookie(&format!("/api/admin/signups/{uid}/approve"), &admin_cookie, serde_json::json!({ "mode": "create_new", "cardIdentifier": "04FFAA11" })).await;
+    app.post_with_cookie("/api/onboarding", serde_json::json!({ "name": "New User", "studentId": "NB-55" }), Some(&user_cookie)).await;
+    let approve = app.post_with_cookie(&format!("/api/admin/signups/{uid}/approve"), serde_json::json!({ "mode": "create_new", "cardIdentifier": "04FFAA11" }), Some(&admin_cookie)).await;
     assert_eq!(approve.status(), 200);
-    assert_eq!(app.get_with_cookie("/api/components", &user_cookie).await.status(), 200);
+    let access = app.post_with_cookie("/api/auth/change-password", serde_json::json!({ "newPassword": "first password 123" }), Some(&user_cookie)).await;
+    assert_eq!(access.status(), 200);
 }
 ```
 
-- [ ] **Step 2: Run to verify tests fail**
+- [x] **Step 2: Run to verify tests fail**
 
 Run: `cargo test --manifest-path apps/api/Cargo.toml --test onboarding_approval`
 Expected: FAIL — onboarding and signup approval routes missing.
 
-- [ ] **Step 3: Implement onboarding, admin approval/rejection routes, and `Onboarding.tsx` / `PendingApproval.tsx`**
+- [x] **Step 3: Implement onboarding, admin approval/rejection routes, and `Onboarding.tsx` / `PendingApproval.tsx`**
 
 Trim student IDs before storage, compare the canonical pending ID to existing members, and never link a member from a user-submitted ID. Check `existing_member_id` is active and not already linked to another `user_accounts.member_id` (`409 STATE_CONFLICT` if linked). Enforce `ADMIN` role on `/api/admin/signups*` with the same `require_role(Role::Admin)` extractor as Task 7.
 
-- [ ] **Step 4: Run tests and typecheck to verify they pass**
+- [x] **Step 4: Run tests and typecheck to verify they pass**
 
 Run: `cargo test --manifest-path apps/api/Cargo.toml --test onboarding_approval && npm run typecheck`
 Expected: PASS — onboarding block, reject-resubmit, approval with card link, and approval email verified.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add apps/api/src apps/api/tests apps/web/src
@@ -493,7 +495,8 @@ git commit -m "feat(onboarding): first-time signup onboarding and admin approval
 ### Task 7: RBAC, Idempotency Service & Transactional Inventory Management
 
 **Files:**
-- Create: `apps/api/src/auth/rbac.rs`, `apps/api/src/services/mod.rs`, `apps/api/src/services/idempotency.rs`, `apps/api/src/services/inventory.rs`, `apps/api/src/routes/admin_inventory.rs`, `apps/api/tests/inventory_service.rs`
+- Modify: `apps/api/src/auth/rbac.rs`
+- Create: `apps/api/src/services/mod.rs`, `apps/api/src/services/idempotency.rs`, `apps/api/src/services/inventory.rs`, `apps/api/src/routes/admin_inventory.rs`, `apps/api/tests/inventory_service.rs`
 - Modify: `apps/api/src/lib.rs`, `apps/api/src/routes/admin_signups.rs`
 
 **Interfaces:**
