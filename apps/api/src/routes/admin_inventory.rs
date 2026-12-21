@@ -62,24 +62,26 @@ struct ComponentPatchBody {
     active: Option<bool>,
 }
 
-type ComponentRow = (
-    Uuid,
-    Uuid,
-    String,
-    String,
-    String,
-    String,
-    String,
-    String,
-    Option<i32>,
-    i32,
-    bool,
-    String,
-    i32,
-    i32,
-    i32,
-    i32,
-);
+#[derive(sqlx::FromRow)]
+struct ComponentRow {
+    id: Uuid,
+    category_id: Uuid,
+    name: String,
+    description: String,
+    location: String,
+    unit: String,
+    tracking_mode: String,
+    storage_type: String,
+    consumption_threshold: Option<i32>,
+    low_stock_threshold: i32,
+    active: bool,
+    category_name: String,
+    available: i32,
+    borrowed: i32,
+    damaged: i32,
+    other_unavailable: i32,
+    has_image: bool,
+}
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -209,9 +211,13 @@ async fn list_components(
     let actor = require_auth(&headers, &state.pool, &state.redis).await?;
     require_role(&actor, Role::Admin)?;
     let rows: Vec<ComponentRow> = sqlx::query_as(
-        "SELECT c.id, c.category_id, c.name, c.description, c.location, c.unit, \
-         c.tracking_mode::text, c.storage_type::text, c.consumption_threshold, c.low_stock_threshold, c.active, \
-         cat.name, b.available, b.borrowed, b.damaged, b.other_unavailable \
+        "SELECT c.id AS id, c.category_id AS category_id, c.name AS name, \
+         c.description AS description, c.location AS location, c.unit AS unit, \
+         c.tracking_mode::text AS tracking_mode, c.storage_type::text AS storage_type, \
+         c.consumption_threshold AS consumption_threshold, c.low_stock_threshold AS low_stock_threshold, \
+         c.active AS active, cat.name AS category_name, b.available AS available, \
+         b.borrowed AS borrowed, b.damaged AS damaged, b.other_unavailable AS other_unavailable, \
+         EXISTS(SELECT 1 FROM component_images image WHERE image.component_id = c.id) AS has_image \
          FROM components c JOIN categories cat ON cat.id = c.category_id \
          JOIN inventory_balances b ON b.component_id = c.id \
          ORDER BY cat.name, c.name, c.id",
@@ -221,46 +227,28 @@ async fn list_components(
     .map_err(db_error)?;
     let components = rows
         .into_iter()
-        .map(
-            |(
-                id,
-                category_id,
-                name,
-                description,
-                location,
-                unit,
-                tracking_mode,
-                storage_type,
-                consumption_threshold,
-                low_stock_threshold,
-                active,
-                category_name,
-                available,
-                borrowed,
-                damaged,
-                other_unavailable,
-            )| {
-                json!({
-                    "id": id,
-                    "categoryId": category_id,
-                    "categoryName": category_name,
-                    "name": name,
-                    "description": description,
-                    "location": location,
-                    "unit": unit,
-                    "trackingMode": tracking_mode,
-                    "storageType": storage_type,
-                    "consumptionThreshold": consumption_threshold,
-                    "lowStockThreshold": low_stock_threshold,
-                    "active": active,
-                    "available": available,
-                    "borrowed": borrowed,
-                    "damaged": damaged,
-                    "otherUnavailable": other_unavailable,
-                    "owned": available + borrowed + damaged + other_unavailable,
-                })
-            },
-        )
+        .map(|row| {
+            json!({
+                "id": row.id,
+                "categoryId": row.category_id,
+                "categoryName": row.category_name,
+                "name": row.name,
+                "description": row.description,
+                "location": row.location,
+                "unit": row.unit,
+                "trackingMode": row.tracking_mode,
+                "storageType": row.storage_type,
+                "consumptionThreshold": row.consumption_threshold,
+                "lowStockThreshold": row.low_stock_threshold,
+                "active": row.active,
+                "available": row.available,
+                "borrowed": row.borrowed,
+                "damaged": row.damaged,
+                "otherUnavailable": row.other_unavailable,
+                "owned": row.available + row.borrowed + row.damaged + row.other_unavailable,
+                "hasImage": row.has_image,
+            })
+        })
         .collect::<Vec<_>>();
     Ok(Json(json!({ "components": components })))
 }

@@ -273,6 +273,7 @@ async fn approve(
     )
     .await?;
     tx.commit().await.map_err(db_error)?;
+    invalidate_overview(&state).await?;
 
     state
         .mailer
@@ -342,6 +343,7 @@ async fn reject(
     )
     .await?;
     tx.commit().await.map_err(db_error)?;
+    invalidate_overview(&state).await?;
 
     state
         .mailer
@@ -431,4 +433,12 @@ fn db_or_conflict(error: sqlx::Error) -> AppError {
     } else {
         db_error(error)
     }
+}
+
+async fn invalidate_overview(state: &AppState) -> Result<(), AppError> {
+    state
+        .redis
+        .cache_del("admin:overview")
+        .await
+        .map_err(|_| AppError::unavailable("Overview cache is unavailable"))
 }

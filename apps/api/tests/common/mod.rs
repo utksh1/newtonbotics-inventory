@@ -355,6 +355,39 @@ impl TestApp {
             .to_owned()
     }
 
+    pub async fn last_email_token_for(&self, email: &str, link_prefix: &str) -> String {
+        let messages = self.mailer.messages().await;
+        let message = messages
+            .iter()
+            .rev()
+            .find(|message| message.to == email)
+            .expect("an email was sent to the expected address");
+        let body = format!("{}\n{}", message.text, message.html);
+        let start = body
+            .find(link_prefix)
+            .expect("email contains the expected link")
+            + link_prefix.len();
+        body[start..]
+            .split(|character: char| {
+                character.is_whitespace()
+                    || character == '&'
+                    || character == '<'
+                    || character == '"'
+            })
+            .next()
+            .filter(|token| !token.is_empty())
+            .expect("email link contains a token")
+            .to_owned()
+    }
+
+    pub async fn login_user_with_password(&self, email: &str, password: &str) -> TestResponse {
+        self.post(
+            "/api/auth/login",
+            serde_json::json!({ "email": email, "password": password }),
+        )
+        .await
+    }
+
     async fn send(&self, request: Request<Body>) -> TestResponse {
         let response = self
             .router

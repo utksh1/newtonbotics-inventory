@@ -32,6 +32,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/auth/magic-link/redeem", post(redeem_magic_link))
         .route("/api/auth/forgot-password", post(forgot_password))
         .route("/api/auth/reset-password", post(reset_password))
+        .route("/api/auth/invite/redeem", post(redeem_invite))
         .route("/api/auth/change-password", post(change_password))
         .route("/api/auth/google/start", get(google_start))
         .route("/api/auth/google/callback", get(google_callback))
@@ -201,6 +202,19 @@ async fn link_google_account(
     sqlx::query("DELETE FROM user_accounts WHERE email = $1 AND email_verified = false AND account_status = 'UNVERIFIED'")
         .bind(email).execute(&mut *tx).await.map_err(db_unavailable)?;
 
+    let existing_status: Option<String> = sqlx::query_scalar(
+        "SELECT account_status::text FROM user_accounts WHERE email = $1 FOR UPDATE",
+    )
+    .bind(email)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(db_unavailable)?;
+    match existing_status.as_deref() {
+        Some("INVITED") => return Err(account_pending()),
+        Some("DISABLED") => return Err(forbidden("This account is disabled")),
+        _ => {}
+    }
+
     let account: Option<(Uuid, String, Option<String>)> = sqlx::query_as(
         "SELECT id, account_status::text, google_sub FROM user_accounts WHERE email = $1 AND email_verified = true FOR UPDATE",
     ).bind(email).fetch_optional(&mut *tx).await.map_err(db_unavailable)?;
@@ -297,6 +311,13 @@ struct EmailBody {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ResetPasswordBody {
+    token: String,
+    new_password: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct InviteRedeemBody {
     token: String,
     new_password: String,
 }
@@ -598,6 +619,19 @@ async fn redeem_magic_link(
     let token_hash = hash_token(&body.token);
     let mut tx = state.pool.begin().await.map_err(db_unavailable)?;
     let (token_id, email, _) = lock_token(&mut tx, &token_hash, "LOGIN").await?;
+    let existing_status: Option<String> = sqlx::query_scalar(
+        "SELECT account_status::text FROM user_accounts WHERE email = $1 FOR UPDATE",
+    )
+    .bind(&email)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(db_unavailable)?;
+    if existing_status.as_deref() == Some("INVITED") {
+        return Err(account_pending());
+    }
+    if existing_status.as_deref() == Some("DISABLED") {
+        return Err(forbidden("This account is disabled"));
+    }
     let matching_member: Option<Uuid> = sqlx::query_scalar(
         "SELECT m.id FROM members m WHERE m.email = $1 AND m.status = 'ACTIVE' \
          AND NOT EXISTS (SELECT 1 FROM user_accounts ua WHERE ua.member_id = m.id AND ua.email <> $1)",
@@ -715,6 +749,94 @@ async fn reset_password(
         [(header::SET_COOKIE, clear_session_cookie(&state))],
         Json(json!({ "ok": true })),
     ))
+}
+
+async fn redeem_invite(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Result<Json<InviteRedeemBody>, JsonRejection>,
+) -> Result<impl axum::response::IntoResponse, AppError> {
+    let Json(body) = body.map_err(|_| validation("Invalid request body"))?;
+    let token_hash = hash_token(&body.token);
+    state
+        .redis
+        .check_rate_limit("invite-redeem", &token_hash, 10, 900)
+        .await?;
+    let source = headers
+        .get("x-real-ip")
+        .or_else(|| headers.get("x-forwarded-for"))
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(',').next())
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or("local");
+    state
+        .redis
+        .check_rate_limit("invite-redeem-source", source, 30, 900)
+        .await?;
+    validate_password(&body.new_password)?;
+    let password_hash = hash_password(&body.new_password)?;
+    let mut tx = state.pool.begin().await.map_err(db_unavailable)?;
+    let invited_user_id: Option<Uuid> = sqlx::query_scalar(
+        "SELECT user_id FROM auth_tokens WHERE token_hash = $1 AND purpose = 'INVITE' \
+         AND used_at IS NULL AND expires_at > now() AND user_id IS NOT NULL",
+    )
+    .bind(&token_hash)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(db_unavailable)?;
+    let invited_user_id = invited_user_id.ok_or_else(invalid_token)?;
+    let account: Option<(String, String)> = sqlx::query_as(
+        "SELECT email, account_status::text FROM user_accounts WHERE id = $1 FOR UPDATE",
+    )
+    .bind(invited_user_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(db_unavailable)?;
+    let Some((email, status)) = account else {
+        return Err(invalid_token());
+    };
+    let (_token_id, token_email, token_user_id) =
+        lock_token(&mut tx, &token_hash, "INVITE").await?;
+    if token_user_id != Some(invited_user_id) || email != token_email || status != "INVITED" {
+        return Err(invalid_token());
+    }
+    sqlx::query(
+        "UPDATE user_accounts SET email_verified = true, password_hash = $2, \
+         account_status = 'ACTIVE', updated_at = now() WHERE id = $1",
+    )
+    .bind(invited_user_id)
+    .bind(password_hash)
+    .execute(&mut *tx)
+    .await
+    .map_err(db_unavailable)?;
+    sqlx::query(
+        "UPDATE auth_tokens SET used_at = now() WHERE user_id = $1 AND purpose = 'INVITE' AND used_at IS NULL",
+    )
+    .bind(invited_user_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(db_unavailable)?;
+    sqlx::query(
+        "INSERT INTO audit_logs (id, actor_type, actor_id, action, target, metadata) \
+         VALUES ($1, 'USER', $2, 'INVITE_REDEEMED', $3, '{}'::jsonb)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(invited_user_id.to_string())
+    .bind(format!("user_accounts:{invited_user_id}"))
+    .execute(&mut *tx)
+    .await
+    .map_err(db_unavailable)?;
+    tx.commit().await.map_err(db_unavailable)?;
+    state
+        .redis
+        .cache_del("admin:overview")
+        .await
+        .map_err(|_| AppError::unavailable("Overview cache is unavailable"))?;
+    let (user, cookie) = create_session(&state, invited_user_id).await?;
+    let mut headers = HeaderMap::new();
+    headers.insert(header::SET_COOKIE, header_value(&cookie)?);
+    Ok((StatusCode::OK, headers, Json(json!({ "user": user }))))
 }
 
 async fn change_password(
@@ -887,7 +1009,7 @@ async fn send_token_email(
     }).await.map_err(|_| AppError::unavailable("Email delivery is unavailable"))
 }
 
-fn normalize_email(email: &str) -> Result<String, AppError> {
+pub(crate) fn normalize_email(email: &str) -> Result<String, AppError> {
     let value = email.trim().to_lowercase();
     if value.is_empty() || !value.contains('@') || value.starts_with('@') || value.ends_with('@') {
         return Err(validation("Enter a valid email address"));
@@ -924,6 +1046,14 @@ fn invalid_token() -> AppError {
         StatusCode::BAD_REQUEST,
         "INVALID_TOKEN",
         "This link is invalid or has expired",
+    )
+}
+
+fn account_pending() -> AppError {
+    AppError::new(
+        StatusCode::FORBIDDEN,
+        "ACCOUNT_PENDING",
+        "This account is waiting for invitation redemption",
     )
 }
 

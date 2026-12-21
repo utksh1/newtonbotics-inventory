@@ -679,7 +679,7 @@ git commit -m "feat(media,export): magic-byte validated Postgres component photo
   - `POST /api/admin/test-email { to }` (sends test email via `Mailer`, logs `AuditLog`)
   - Dual-theme CSS tokens (`theme.css`), `ThemeToggle`, `AdminLayout` sidebar (`Overview`, `Inventory`, `Members`, `Requests`, `Returns`, `Overdue`, `Reports`, `Transactions`, `Reconciliation`, `Settings`), `Overview.tsx`, `Inventory.tsx` (CRUD + image upload + receive/adjust + consumable estimate badge + CSV download), `Settings.tsx`.
 
-- [ ] **Step 1: Write failing backend overview/settings tests & frontend theme/keyboard tests**
+- [x] **Step 1: Write failing backend overview/settings tests & frontend theme/keyboard tests**
 
 ```rust
 // apps/api/tests/admin_dashboard.rs
@@ -729,29 +729,29 @@ it("persists theme toggle and renders keyboard-accessible sidebar links", async 
 });
 ```
 
-- [ ] **Step 2: Run to verify tests fail**
+- [x] **Step 2: Run to verify tests fail**
 
 Run: `cargo test --manifest-path apps/api/Cargo.toml --test admin_dashboard && npm test --workspace apps/web`
 Expected: FAIL — dashboard routes and UI components missing.
 
-- [ ] **Step 3: Implement overview/settings endpoints and their pages**
+- [x] **Step 3: Implement overview/settings endpoints and their pages**
 
 Implement overview/settings endpoints, `Overview.tsx`, and `Settings.tsx`; keep the contract tests green.
 
-- [ ] **Step 4: Implement the shared admin shell and theme**
+- [x] **Step 4: Implement the shared admin shell and theme**
 
 Implement `theme.css`, `ThemeToggle`, `AdminLayout`, keyboard-operable sidebar, and `Inventory.tsx`. Use calm high-contrast slate surfaces, teal accent, amber warning, red conflict tokens in both themes, a 2 px `:focus-visible` ring, robotics SVG accent, and logo slot. Keep sidebar links pointed at pages delivered by later tasks.
 
-- [ ] **Step 5: Implement and verify the invitation lifecycle**
+- [x] **Step 5: Implement and verify the invitation lifecycle**
 
 Create `INVITED` accounts and 24-hour `INVITE` token hashes in one transaction; email only after commit. Redeem the token once to set the password, mark email verified, activate the account, and issue a session. Add `/auth/invite` with a password form and clear expired-link state. Test wrong-email binding, used/expired/cancelled token, resend invalidation, rate limiting, and that password, Google, magic-link, and passkey login cannot activate an invite or access admin routes before token redemption.
 
-- [ ] **Step 6: Verify the dashboard, invite, and theme deliverables**
+- [x] **Step 6: Verify the dashboard, invite, and theme deliverables**
 
 Run: `cargo test --manifest-path apps/api/Cargo.toml --test admin_dashboard && npm test --workspace apps/web && npm run typecheck`
 Expected: PASS — settings validation, full invite lifecycle, overview counts, theme persistence, and accessible sidebar.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add apps/api/src apps/api/tests apps/web/src apps/web/tests

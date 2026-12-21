@@ -7,9 +7,7 @@ async fn rejects_spoofed_or_oversized_upload_and_serves_then_deletes_valid_png()
     let app = common::spawn_test_app().await;
     let admin = app.login_seeded_admin().await;
     let category = app.seed_category("Actuators").await;
-    let component = app
-        .seed_component(category, "Servo", "RETURNABLE", "LOCKED", 1, None)
-        .await;
+    let component = app.seed_component_with_stock(category, "Servo", 0).await;
     let upload_path = format!("/api/admin/components/{component}/image");
 
     let spoof = app
@@ -36,6 +34,8 @@ async fn rejects_spoofed_or_oversized_upload_and_serves_then_deletes_valid_png()
         .upload_image(&upload_path, &admin, "image/png", png)
         .await;
     assert_eq!(uploaded.status(), StatusCode::OK);
+    let listed = app.get_with_cookie("/api/admin/components", &admin).await;
+    assert_eq!(listed.json()["components"][0]["hasImage"], true);
 
     let fetched = app.get(&format!("/api/components/{component}/image")).await;
     assert_eq!(fetched.status(), StatusCode::OK);
@@ -79,6 +79,8 @@ async fn rejects_spoofed_or_oversized_upload_and_serves_then_deletes_valid_png()
             .status(),
         StatusCode::NOT_FOUND
     );
+    let listed = app.get_with_cookie("/api/admin/components", &admin).await;
+    assert_eq!(listed.json()["components"][0]["hasImage"], false);
     app.cleanup().await.expect("test schema is removed");
 }
 

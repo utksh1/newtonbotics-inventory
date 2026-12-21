@@ -93,6 +93,13 @@ pub(crate) async fn register_start(
 ) -> Result<Json<Value>, AppError> {
     let Json(body) = body.map_err(|_| validation("Invalid request body"))?;
     let actor = require_auth(&headers, &state.pool, &state.redis).await?;
+    if actor.account_status == "INVITED" {
+        return Err(AppError::new(
+            StatusCode::FORBIDDEN,
+            "ACCOUNT_PENDING",
+            "Redeem your invitation before registering a passkey",
+        ));
+    }
     let label = body
         .label
         .unwrap_or_else(|| "Passkey".into())
