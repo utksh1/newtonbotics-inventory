@@ -1025,7 +1025,7 @@ git commit -m "feat(portal): cached catalog, remote rental borrowings view, brow
     - Inserts `checkouts` (`CHK-` + 10 random upper alphanum, `due_at = now() + default_loan_days`), `checkout_items`, `stock_movements(CHECKOUT)`, invalidates Redis catalog & overview cache
   - Route: `POST /api/checkouts { lines, idempotencyKey }` (requires `nb_kiosk_device` -> `403 KIOSK_REQUIRED` remotely).
 
-- [ ] **Step 1: Write failing tests (Review Focus #3 concurrency + idempotency & #4 remote gate)**
+- [x] **Step 1: Write failing tests (Review Focus #3 concurrency + idempotency & #4 remote gate)**
 
 ```rust
 // apps/api/tests/checkout.rs
@@ -1080,21 +1080,21 @@ async fn concurrent_checkout_last_unit_has_one_winner_and_idempotency_replays_or
 }
 ```
 
-- [ ] **Step 2: Run to verify tests fail**
+- [x] **Step 2: Run to verify tests fail**
 
 Run: `cargo test --manifest-path apps/api/Cargo.toml --test checkout`
 Expected: FAIL — checkout service and `/api/checkouts` missing.
 
-- [ ] **Step 3: Implement `services/checkout.rs`, `routes/checkouts.rs`, and wire Open Checkout in `Review.tsx`**
+- [x] **Step 3: Implement `services/checkout.rs`, `routes/checkouts.rs`, and wire Open Checkout in `Review.tsx`**
 
 Implement `has_overdue_loans` cleanly so Tasks 15 and 16 reuse it directly.
 
-- [ ] **Step 4: Run tests and typecheck to verify they pass**
+- [x] **Step 4: Run tests and typecheck to verify they pass**
 
 Run: `cargo test --manifest-path apps/api/Cargo.toml --test checkout && npm run typecheck`
 Expected: PASS — race test has 1 winner, idempotency replay/conflict, overdue block, and `403 KIOSK_REQUIRED` verified.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add apps/api/src apps/api/tests apps/web/src

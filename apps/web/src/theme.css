@@ -229,6 +229,10 @@
 .review-next-step { margin: 0; color: var(--admin-muted); font-size: 10px; }
 .kiosk-review-status { display: inline-flex; align-items: center; gap: 7px; color: var(--admin-teal); font-size: 11px; }
 .kiosk-review-status span { width: 7px; height: 7px; border-radius: 50%; background: var(--admin-teal); }
+.checkout-receipt-card { display: grid; justify-items: start; gap: 12px; max-width: 560px; margin: 8vh auto; padding: 28px; border: 1px solid var(--admin-border); border-radius: 14px; background: var(--admin-surface); box-shadow: var(--admin-shadow); }
+.checkout-receipt-card h1 { margin: 0; font-size: 30px; }
+.checkout-receipt-card p, .checkout-receipt-card span { margin: 0; color: var(--admin-muted); font-size: 12px; }
+.checkout-receipt-card > strong { color: var(--admin-teal); font-size: 22px; letter-spacing: .04em; }
 @media (max-width: 580px) { .admin-section-heading { align-items: stretch; flex-direction: column; } .admin-search { min-width: 0; } .admin-drawer { padding: 20px; } .admin-signup-actions { min-width: 240px; } }
 @media (max-width: 840px) { .component-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .review-group-grid { grid-template-columns: 1fr; } }
 @media (max-width: 580px) { .admin-topbar-actions { gap: 7px; } .admin-live { display: none; } .kiosk-id-form { grid-template-columns: 1fr; } .kiosk-action-grid { grid-template-columns: 1fr; } .kiosk-action-grid article, .kiosk-action-button { min-height: 0; } .member-page { padding: 22px 18px; } .member-page-head { flex-direction: column; } .member-filter-bar { grid-template-columns: 1fr 1fr; } .component-grid { grid-template-columns: 1fr; } .member-summary-grid { grid-template-columns: 1fr; } .member-history-columns { grid-template-columns: 1fr; } .review-basket-line { grid-template-columns: minmax(0, 1fr) 58px auto; } }
