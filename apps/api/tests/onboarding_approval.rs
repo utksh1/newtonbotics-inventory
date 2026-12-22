@@ -5,10 +5,14 @@ use serde_json::json;
 #[tokio::test]
 async fn onboarding_reject_resubmit_and_approve_as_new_member_with_card() {
     let app = common::spawn_test_app().await;
-    app.seed_member("Existing member", "TYPO-1", Some("existing@club.edu"))
-        .await;
+    app.seed_member(
+        "Existing member",
+        "TYPO-1",
+        Some("existing@nst.rishihood.edu.in"),
+    )
+    .await;
     let mut user_cookie = app
-        .oauth_login_new_user("new-sub", "new@club.edu", "New User")
+        .oauth_login_new_user("new-sub", "new@nst.rishihood.edu.in", "New User")
         .await;
     let blocked = app
         .post_with_cookie(
@@ -30,7 +34,7 @@ async fn onboarding_reject_resubmit_and_approve_as_new_member_with_card() {
     assert_eq!(submitted.json()["accountStatus"], "PENDING_APPROVAL");
     app.post_with_cookie("/api/auth/logout", json!({}), Some(&user_cookie))
         .await;
-    app.stub_google_user("new-sub", "new@club.edu", true, "New User")
+    app.stub_google_user("new-sub", "new@nst.rishihood.edu.in", true, "New User")
         .await;
     let returning_user = app.complete_google_oauth().await;
     assert_eq!(returning_user.status(), 302);
@@ -128,7 +132,7 @@ async fn onboarding_reject_resubmit_and_approve_as_new_member_with_card() {
 async fn approval_routes_require_admin_and_never_implicitly_link_conflicting_members() {
     let app = common::spawn_test_app().await;
     let user_cookie = app
-        .oauth_login_new_user("new-sub-2", "another@club.edu", "Another User")
+        .oauth_login_new_user("new-sub-2", "another@nst.rishihood.edu.in", "Another User")
         .await;
     let non_admin_list = app
         .get_with_cookie("/api/admin/signups?status=PENDING_APPROVAL", &user_cookie)
@@ -142,11 +146,12 @@ async fn approval_routes_require_admin_and_never_implicitly_link_conflicting_mem
         )
         .await;
     assert_eq!(onboarding.status(), 200);
-    let account_member_id: Option<uuid::Uuid> =
-        sqlx::query_scalar("SELECT member_id FROM user_accounts WHERE email = 'another@club.edu'")
-            .fetch_one(&app.pool)
-            .await
-            .unwrap();
+    let account_member_id: Option<uuid::Uuid> = sqlx::query_scalar(
+        "SELECT member_id FROM user_accounts WHERE email = 'another@nst.rishihood.edu.in'",
+    )
+    .fetch_one(&app.pool)
+    .await
+    .unwrap();
     assert_eq!(account_member_id, None);
     app.cleanup().await.unwrap();
 }
@@ -156,7 +161,11 @@ async fn linking_requires_admin_choice_matching_active_unlinked_member() {
     let app = common::spawn_test_app().await;
     let member_id = app.seed_member("Desk-enrolled member", "NB-57", None).await;
     let user_cookie = app
-        .oauth_login_new_user("new-sub-3", "desk-member@club.edu", "Desk member")
+        .oauth_login_new_user(
+            "new-sub-3",
+            "desk-member@nst.rishihood.edu.in",
+            "Desk member",
+        )
         .await;
     let submitted = app
         .post_with_cookie(
@@ -168,7 +177,7 @@ async fn linking_requires_admin_choice_matching_active_unlinked_member() {
     assert_eq!(submitted.status(), 200);
     let admin_cookie = app.login_seeded_admin().await;
     let signup_id: String = sqlx::query_scalar(
-        "SELECT id::text FROM user_accounts WHERE email = 'desk-member@club.edu'",
+        "SELECT id::text FROM user_accounts WHERE email = 'desk-member@nst.rishihood.edu.in'",
     )
     .fetch_one(&app.pool)
     .await
@@ -195,6 +204,9 @@ async fn linking_requires_admin_choice_matching_active_unlinked_member() {
             .fetch_one(&app.pool)
             .await
             .unwrap();
-    assert_eq!(member_email.as_deref(), Some("desk-member@club.edu"));
+    assert_eq!(
+        member_email.as_deref(),
+        Some("desk-member@nst.rishihood.edu.in")
+    );
     app.cleanup().await.unwrap();
 }

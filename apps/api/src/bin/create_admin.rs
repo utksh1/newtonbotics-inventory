@@ -1,6 +1,6 @@
 use std::io::{self, Write};
 
-use newtonbotics_api::{config::Config, db::init_pool};
+use newtonbotics_api::{auth::email::is_allowed_signup_email, config::Config, db::init_pool};
 use sqlx::Row;
 use uuid::Uuid;
 
@@ -11,6 +11,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let name = prompt("Admin name: ")?.trim().to_owned();
     if email.is_empty() || name.is_empty() {
         return Err("Email and name are required".into());
+    }
+    if !is_allowed_signup_email(&email) {
+        return Err(
+            "Use an @nst.rishihood.edu.in email or an address on a Rishihood subdomain".into(),
+        );
     }
 
     let config = Config::from_env()?;

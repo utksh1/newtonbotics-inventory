@@ -21,9 +21,9 @@ export default function Register() {
   }
 
   return (
-    <AuthShell eyebrow="CREATE ACCOUNT" title="Join the lab." intro="Verify your email, then add your name and student ID to start onboarding.">
+    <AuthShell eyebrow="CREATE ACCOUNT" title="Join the lab." intro="Use your campus email or a Rishihood subdomain address. We’ll email a verification link before onboarding.">
       <form className="auth-form" onSubmit={submit}>
-        <label>Email address<input type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} /></label>
+        <label>Email address<input type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} /><span className="field-hint">Allowed: @nst.rishihood.edu.in and subdomains of @rishihood.edu.in.</span></label>
         <label>Password<input type="password" autoComplete="new-password" minLength={8} required value={password} onChange={(event) => setPassword(event.target.value)} /><span className="field-hint">Use at least 8 characters.</span></label>
         <button className="primary-button" type="submit">Create account <span aria-hidden="true">→</span></button>
       </form>

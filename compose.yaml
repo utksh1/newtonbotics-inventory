@@ -9,7 +9,7 @@ services:
     restart: unless-stopped
     environment:
       APP_ENV: development
-      APP_BASE_URL: http://127.0.0.1:3000
+      APP_BASE_URL: http://localhost:3000
       PORT: "3000"
       TRUST_PROXY_HEADERS: "false"
       DATABASE_URL: postgres://newton:newton@127.0.0.1:5432/newtonbotics

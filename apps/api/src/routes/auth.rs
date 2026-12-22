@@ -219,7 +219,11 @@ async fn finish_google_callback(
 
 fn google_error_redirect(state: &AppState, error_code: &str) -> Result<Response, AppError> {
     let public_code = match error_code {
-        "OAUTH_DENIED" | "EMAIL_UNVERIFIED" | "ACCOUNT_PENDING" | "STATE_CONFLICT"
+        "OAUTH_DENIED"
+        | "EMAIL_UNVERIFIED"
+        | "EMAIL_DOMAIN_NOT_ALLOWED"
+        | "ACCOUNT_PENDING"
+        | "STATE_CONFLICT"
         | "INVALID_TOKEN" => error_code,
         _ => "OAUTH_FAILED",
     };
@@ -326,6 +330,7 @@ async fn link_google_account(
         .map(|(_, name)| name.as_str())
         .unwrap_or(google_name);
     let member_id = member.as_ref().map(|(member_id, _)| *member_id);
+    ensure_signup_email_domain(email)?;
     sqlx::query(
         "INSERT INTO user_accounts (id, email, email_verified, name, role, account_status, google_sub, member_id) \
          VALUES ($1, $2, true, $3, 'MEMBER', $4::account_status, $5, $6)",
@@ -442,6 +447,7 @@ async fn register(
 ) -> Result<impl axum::response::IntoResponse, AppError> {
     let Json(body) = body.map_err(|_| validation("Invalid request body"))?;
     let email = normalize_email(&body.email)?;
+    ensure_signup_email_domain(&email)?;
     enforce(&state, &ip, "register", Some(&email), 10).await?;
     validate_password(&body.password)?;
     let password_hash = hash_password_async(&body.password).await?;
@@ -513,6 +519,7 @@ async fn verify_email(
     let token_hash = hash_token(&body.token);
     let mut tx = state.pool.begin().await.map_err(db_unavailable)?;
     let (token_id, email, user_id) = lock_token(&mut tx, &token_hash, "EMAIL_VERIFY").await?;
+    ensure_signup_email_domain(&email)?;
     let user_id = user_id.ok_or_else(invalid_token)?;
     let bound_hash: Option<String> =
         sqlx::query_scalar("SELECT password_hash FROM auth_tokens WHERE id = $1")
@@ -691,11 +698,19 @@ async fn magic_link(
     let Json(body) = body.map_err(|_| validation("Invalid request body"))?;
     let email = normalize_email(&body.email)?;
     enforce(&state, &ip, "magic", Some(&email), 10).await?;
-    let user_id: Option<Uuid> = sqlx::query_scalar("SELECT id FROM user_accounts WHERE email = $1")
-        .bind(&email)
-        .fetch_optional(&state.pool)
-        .await
-        .map_err(db_unavailable)?;
+    let existing: Option<(Uuid, String)> =
+        sqlx::query_as("SELECT id, account_status::text FROM user_accounts WHERE email = $1")
+            .bind(&email)
+            .fetch_optional(&state.pool)
+            .await
+            .map_err(db_unavailable)?;
+    if existing
+        .as_ref()
+        .is_none_or(|(_, status)| status == "UNVERIFIED")
+    {
+        ensure_signup_email_domain(&email)?;
+    }
+    let user_id = existing.map(|(user_id, _)| user_id);
     let (raw_token, token_hash) = generate_opaque_token();
     let mut tx = state.pool.begin().await.map_err(db_unavailable)?;
     insert_auth_token(&mut tx, &email, user_id, "LOGIN", &token_hash).await?;
@@ -728,6 +743,12 @@ async fn redeem_magic_link(
     .fetch_optional(&mut *tx)
     .await
     .map_err(db_unavailable)?;
+    if existing_status
+        .as_deref()
+        .is_none_or(|status| status == "UNVERIFIED")
+    {
+        ensure_signup_email_domain(&email)?;
+    }
     if existing_status.as_deref() == Some("INVITED") {
         return Err(account_pending());
     }
@@ -1121,6 +1142,18 @@ pub(crate) fn normalize_email(email: &str) -> Result<String, AppError> {
         return Err(validation("Enter a valid email address"));
     }
     Ok(value)
+}
+
+pub(crate) fn ensure_signup_email_domain(email: &str) -> Result<(), AppError> {
+    if crate::auth::email::is_allowed_signup_email(email) {
+        Ok(())
+    } else {
+        Err(AppError::new(
+            StatusCode::FORBIDDEN,
+            "EMAIL_DOMAIN_NOT_ALLOWED",
+            "Use an @nst.rishihood.edu.in email or an address on a Rishihood subdomain",
+        ))
+    }
 }
 
 fn validate_password(password: &str) -> Result<(), AppError> {
