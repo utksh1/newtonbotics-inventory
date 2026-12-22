@@ -6,6 +6,8 @@ pub mod admin_signups;
 pub mod auth;
 pub mod catalog;
 pub mod checkouts;
+pub mod consumption;
+pub mod issues;
 pub mod kiosk;
 pub mod media_exports;
 pub mod onboarding;

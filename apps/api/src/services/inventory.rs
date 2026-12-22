@@ -45,6 +45,19 @@ pub enum StockAdjustmentInput {
         reason: String,
         idempotency_key: String,
     },
+    Repair {
+        component_id: Uuid,
+        quantity: i32,
+        reason: String,
+        idempotency_key: String,
+    },
+    Dispose {
+        component_id: Uuid,
+        quantity: i32,
+        bucket: String,
+        reason: String,
+        idempotency_key: String,
+    },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -175,6 +188,58 @@ pub async fn adjust_stock(
                 deltas,
                 "COUNT_CORRECTION",
                 "STOCK_COUNT_CORRECTED",
+                reason,
+                actor_id,
+            )
+            .await
+        }
+        StockAdjustmentInput::Repair {
+            component_id,
+            quantity,
+            reason,
+            ..
+        } => {
+            validate_quantity_and_reason(*quantity, reason)?;
+            apply(
+                tx,
+                *component_id,
+                Deltas {
+                    available: *quantity,
+                    damaged: -*quantity,
+                    ..Deltas::default()
+                },
+                "REPAIR",
+                "STOCK_REPAIRED",
+                reason,
+                actor_id,
+            )
+            .await
+        }
+        StockAdjustmentInput::Dispose {
+            component_id,
+            quantity,
+            bucket,
+            reason,
+            ..
+        } => {
+            validate_quantity_and_reason(*quantity, reason)?;
+            let bucket = match bucket.as_str() {
+                "damaged" => Bucket::Damaged,
+                "other_unavailable" => Bucket::OtherUnavailable,
+                _ => {
+                    return Err(validation(
+                        "Disposal bucket must be damaged or other_unavailable",
+                    ));
+                }
+            };
+            let mut deltas = bucket.delta(-*quantity);
+            deltas.owned = -*quantity;
+            apply(
+                tx,
+                *component_id,
+                deltas,
+                "DISPOSAL",
+                "STOCK_DISPOSED",
                 reason,
                 actor_id,
             )

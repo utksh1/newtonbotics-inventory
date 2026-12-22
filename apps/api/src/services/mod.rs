@@ -1,8 +1,10 @@
 pub mod checkout;
+pub mod consumption;
 pub mod csv_export;
 pub mod idempotency;
 pub mod images;
 pub mod inventory;
+pub mod issues;
 pub mod members;
 pub mod requests;
 pub mod returns;

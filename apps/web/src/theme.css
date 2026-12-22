@@ -246,6 +246,19 @@
 .request-override-check { display: flex !important; align-items: center; gap: 8px; }
 .request-override-check input { width: auto; min-height: 0; margin: 0; accent-color: var(--admin-teal); }
 .return-admin-condition { display: grid; grid-template-columns: 80px 80px; gap: 8px; }
+.issue-form-card { max-width: 740px; margin-bottom: 16px; }
+.issue-form-card h2 { margin: 0; font-size: 17px; }
+.issue-report-form, .issue-admin-decision { display: grid; gap: 12px; }
+.issue-report-form label, .issue-admin-decision label { display: grid; gap: 5px; color: var(--admin-muted); font-size: 11px; font-weight: 700; }
+.issue-report-form input, .issue-report-form select, .issue-report-form textarea, .issue-admin-decision select, .issue-admin-decision textarea { width: 100%; min-height: 38px; padding: 8px 10px; border: 1px solid var(--admin-border); border-radius: 7px; color: var(--admin-text); background: var(--admin-surface); font: inherit; font-size: 12px; }
+.issue-report-form textarea, .issue-admin-decision textarea { resize: vertical; }
+.issue-resolution-list { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
+.issue-resolution-list li { display: grid; gap: 3px; padding: 8px 10px; border-left: 2px solid var(--admin-teal); background: var(--admin-bg); font-size: 11px; }
+.issue-resolution-list small { color: var(--admin-muted); font-size: 9px; }
+.review-receipt-list { display: grid; width: 100%; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.review-receipt-list li { display: grid; grid-template-columns: 1fr auto; gap: 5px 12px; padding: 10px; border: 1px solid var(--admin-border); border-radius: 8px; }
+.review-receipt-list li > span, .review-receipt-list li > small { color: var(--admin-muted); font-size: 10px; }
+.review-receipt-list li > small { grid-column: 1 / -1; }
 @media (max-width: 840px) { .return-submit-row { grid-template-columns: 78px 78px minmax(120px, 1fr); } .return-submit-row button { grid-column: 1 / -1; } }
 @media (max-width: 580px) { .return-submit-row { grid-template-columns: 1fr 1fr; } .return-submit-row label:nth-child(3), .return-submit-row button { grid-column: 1 / -1; } .return-admin-actions { min-width: 200px; } }
 @media (max-width: 580px) { .admin-section-heading { align-items: stretch; flex-direction: column; } .admin-search { min-width: 0; } .admin-drawer { padding: 20px; } .admin-signup-actions { min-width: 240px; } }

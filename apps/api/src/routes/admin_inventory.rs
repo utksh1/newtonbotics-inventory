@@ -486,6 +486,14 @@ async fn stock_adjustment(
     let Json(input) = body.map_err(|_| validation("Invalid request body"))?;
     let actor = require_auth(&headers, &state.pool, &state.redis).await?;
     require_role(&actor, Role::Admin)?;
+    if matches!(
+        &input,
+        StockAdjustmentInput::Repair { .. } | StockAdjustmentInput::Dispose { .. }
+    ) {
+        return Err(validation(
+            "Use the dedicated repair or disposal endpoint for this adjustment",
+        ));
+    }
     let idempotency_key = match &input {
         StockAdjustmentInput::Receive {
             idempotency_key, ..
@@ -494,6 +502,12 @@ async fn stock_adjustment(
             idempotency_key, ..
         }
         | StockAdjustmentInput::CountCorrection {
+            idempotency_key, ..
+        }
+        | StockAdjustmentInput::Repair {
+            idempotency_key, ..
+        }
+        | StockAdjustmentInput::Dispose {
             idempotency_key, ..
         } => idempotency_key,
     };

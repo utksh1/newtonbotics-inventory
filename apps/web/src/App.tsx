@@ -25,6 +25,8 @@ import Returns from './pages/member/Returns'
 import AdminReturns from './pages/admin/AdminReturns'
 import Requests from './pages/member/Requests'
 import AdminRequests from './pages/admin/AdminRequests'
+import ReportIssue from './pages/member/ReportIssue'
+import AdminReports from './pages/admin/AdminReports'
 
 function KioskHomeRoute() {
   const location = useLocation()
@@ -82,6 +84,7 @@ export default function App() {
     <Route path="/review" element={<Review />} />
     <Route path="/returns" element={<Returns />} />
     <Route path="/requests" element={<Requests />} />
+    <Route path="/issues" element={<ReportIssue />} />
     <Route path="/kiosk" element={<KioskWelcome />} />
     <Route path="/kiosk/home" element={<KioskHomeRoute />} />
     <Route path="/onboarding" element={<Onboarding />} />
@@ -93,7 +96,7 @@ export default function App() {
       <Route path="requests" element={<AdminRequests />} />
       <Route path="returns" element={<AdminReturns />} />
       <Route path="overdue" element={<AdminComingSoon title="Overdue" />} />
-      <Route path="reports" element={<AdminComingSoon title="Reports" />} />
+      <Route path="reports" element={<AdminReports />} />
       <Route path="transactions" element={<AdminComingSoon title="Transactions" />} />
       <Route path="reconciliation" element={<AdminComingSoon title="Reconciliation" />} />
       <Route path="settings" element={<Settings />} />

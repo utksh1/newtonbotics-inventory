@@ -1316,7 +1316,7 @@ git commit -m "feat(requests): remote locked requests, atomic handover and overd
   - `update_issue_status(tx, issue_id, actor, status, note)`, `record_repair(tx, component_id, qty, actor, note, idempotency_key)`, `record_disposal(tx, component_id, qty, bucket, actor, reason, idempotency_key)`
   - Complete `Review.tsx` sequential submit (`checkouts` -> `requests` -> `consumption`), clearing succeeded groups and retaining only any conflicted group.
 
-- [ ] **Step 1: Write failing consumables & issues tests**
+- [x] **Step 1: Write failing consumables & issues tests**
 
 ```rust
 // apps/api/tests/consumables_and_issues.rs
@@ -1375,28 +1375,28 @@ async fn issue_report_leaves_loan_borrowed_and_repair_disposal_adjust_buckets_on
 }
 ```
 
-- [ ] **Step 2: Run to verify tests fail**
+- [x] **Step 2: Run to verify tests fail**
 
 Run: `cargo test --manifest-path apps/api/Cargo.toml --test consumables_and_issues`
 Expected: FAIL — consumption and issues modules missing.
 
-- [ ] **Step 3: Implement consumption service and basket group**
+- [x] **Step 3: Implement consumption service and basket group**
 
 Add the kiosk-gated `POST /api/consumption`, lock balance rows in component-ID order, apply inclusive threshold and overdue checks, write the consumption entry/movement/idempotency receipt atomically, then wire the consumables group into `Review.tsx`. Keep the group key stable until a definitive response; retry uncertain outcomes with the same payload/key, replacing the key only after the member edits that group.
 
-- [ ] **Step 4: Implement issue reporting and member issue reads**
+- [x] **Step 4: Implement issue reporting and member issue reads**
 
 Add `POST /api/issues` and `GET /api/me/issues`. Enforce active-member ownership and component matching for optional checkout-line links. Add member report form and current status/resolution rendering to `/issues` and `/my`; keep issue submission stock-neutral.
 
-- [ ] **Step 5: Implement admin issue resolution, repair, and disposal**
+- [x] **Step 5: Implement admin issue resolution, repair, and disposal**
 
 Add admin issue status/note endpoints plus repair/disposal routes. Repair moves `damaged -> available` without changing `owned`; disposal removes units from `damaged` or `other_unavailable` and decreases `owned`. Validate positive integer quantity, bucket eligibility, reason, idempotency, sorted balance locks, movement and audit records.
 
-- [ ] **Step 6: Complete unified review and reports UI**
+- [x] **Step 6: Complete unified review and reports UI**
 
 Ensure `Review.tsx` renders distinct references (`CHK-…`, `REQ-…`, `CON-…`) for each submitted group on the Confirmation view. `MemberPortal.tsx` and `/issues` show current status and admin resolution notes returned by `GET /api/me/issues`.
 
-- [ ] **Step 7: Run tests and typecheck to verify they pass**
+- [x] **Step 7: Run tests and typecheck to verify they pass**
 
 Run: `cargo test --manifest-path apps/api/Cargo.toml --test consumables_and_issues && npm run typecheck`
 Expected: PASS — exact inclusive consumable math (`200 - 10 = 190`), remote issue reporting, and repair/disposal movements green.

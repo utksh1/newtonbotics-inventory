@@ -6,12 +6,14 @@ type Borrowing = { checkoutItemId: string; checkoutReference: string; componentN
 type HistoryEntry = { id: string; reference?: string; component?: string; componentName?: string; description?: string; status?: string; rejectionReason?: string | null; quantity?: number; createdAt: string }
 type History = { checkouts: Array<HistoryEntry & { items: Array<{ component: string; checkedOutQuantity: number }> }>; requests: Array<HistoryEntry>; consumptions: Array<HistoryEntry>; issues: Array<HistoryEntry> }
 type RequestRecord = { id: string; reference: string; status: string; rejectionReason: string | null; linkedCheckoutReference: string | null; items: Array<{ componentId: string; componentName: string; quantity: number; unit: string }> }
+type IssueRecord = { id: string; componentName: string; description: string; status: string; resolutionNotes: Array<{ status: string; note: string; createdAt: string }>; updatedAt: string }
 type PortalData = { lines: Borrowing[]; hasOverdue: boolean }
 
 export default function MemberPortal() {
   const [borrowings, setBorrowings] = useState<PortalData | null>(null)
   const [history, setHistory] = useState<History | null>(null)
   const [requests, setRequests] = useState<RequestRecord[] | null>(null)
+  const [issues, setIssues] = useState<IssueRecord[] | null>(null)
   const [error, setError] = useState('')
 
   useEffect(() => {
@@ -20,11 +22,13 @@ export default function MemberPortal() {
       apiFetch<PortalData>('/me/borrowings'),
       apiFetch<History>('/me/history'),
       apiFetch<{ requests: RequestRecord[] }>('/me/requests'),
-    ]).then(([current, previous, requestData]) => {
+      apiFetch<{ issues: IssueRecord[] }>('/me/issues'),
+    ]).then(([current, previous, requestData, issueData]) => {
       if (!active) return
       setBorrowings(current)
       setHistory(previous)
       setRequests(requestData.requests)
+      setIssues(issueData.issues)
     }).catch(() => {
       if (active) setError('Your member portal could not be loaded. Sign in with your active club account and try again.')
     })
@@ -43,7 +47,7 @@ export default function MemberPortal() {
       </section>
       <section className="admin-grid two member-history-grid">
         <article className="admin-card"><h2>Locked requests</h2>{requests?.length ? <ul className="member-history-list">{requests.slice(0, 5).map((item) => <li key={item.id}><strong>{item.reference}</strong><span className="admin-cell-subtitle">{item.items.map((line) => `${line.quantity} ${line.unit} ${line.componentName}`).join(', ')}</span><span className="admin-cell-subtitle">{item.status}{item.rejectionReason ? ` · ${item.rejectionReason}` : ''}{item.linkedCheckoutReference ? ` · Checkout ${item.linkedCheckoutReference}` : ''}</span></li>)}</ul> : <p className="admin-muted">{requests ? 'No request history yet.' : 'Loading requests…'}</p>}<Link className="text-link" to="/requests">View requests</Link></article>
-        <article className="admin-card"><h2>Issue reports</h2>{history?.issues.length ? <ul className="member-history-list">{history.issues.map((item) => <li key={item.id}><strong>{item.component}</strong><span className="admin-cell-subtitle">{item.status} · {item.description}</span></li>)}</ul> : <p className="admin-muted">No issue reports yet.</p>}<Link className="text-link" to="/issues">Report an issue</Link></article>
+        <article className="admin-card"><h2>Issue reports</h2>{issues?.length ? <ul className="member-history-list">{issues.slice(0, 5).map((item) => <li key={item.id}><strong>{item.componentName}</strong><span className="admin-cell-subtitle">{item.status.replace('_', ' ')} · {item.description}</span>{item.resolutionNotes.length > 0 && <span className="admin-cell-subtitle">Latest update: {item.resolutionNotes[item.resolutionNotes.length - 1].note}</span>}</li>)}</ul> : <p className="admin-muted">{issues ? 'No issue reports yet.' : 'Loading issue reports…'}</p>}<Link className="text-link" to="/issues">Report an issue / view updates</Link></article>
       </section>
       {history && <section className="admin-card member-past-history"><h2>Recent activity</h2><div className="member-history-columns"><div><h3>Closed checkouts</h3>{history.checkouts.length ? history.checkouts.map((item) => <p key={item.id}><strong>{item.reference}</strong> · {item.items.map((line) => line.component).join(', ')}</p>) : <p className="admin-muted">None yet.</p>}</div><div><h3>Consumables</h3>{history.consumptions.length ? history.consumptions.map((item) => <p key={item.id}>{item.quantity} · {item.component}</p>) : <p className="admin-muted">None yet.</p>}</div></div></section>}
       <nav aria-label="Member shortcuts" className="member-shortcuts"><Link to="/review">Review basket</Link><Link to="/profile">Profile and passkeys</Link></nav>

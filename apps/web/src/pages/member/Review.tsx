@@ -1,10 +1,10 @@
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { ApiError, apiFetch } from '../../api'
 import { useBasket, type BasketGroup, type BasketLine } from '../../context/BasketContext'
 import { clearKioskMember, getKioskMember } from '../kiosk/session'
 
-type ReviewReceipt = { kind: 'CHECKOUT' | 'REQUEST'; reference: string; dueAt?: string }
+type SubmittedReceipt = { group: BasketGroup; reference: string; dueAt?: string }
 
 const groups: Array<{ id: BasketGroup; title: string; restriction: 'kiosk' | 'anywhere'; description: string }> = [
   { id: 'open', title: 'Open checkout', restriction: 'kiosk', description: 'Open shelf returnable items can be checked out at the lab PC.' },
@@ -17,94 +17,135 @@ function ReviewLine({ line, disabled = false }: { line: BasketLine; disabled?: b
   return <li className="review-basket-line"><span><strong>{line.name}</strong><small>{line.categoryName} · {line.unit}</small></span><label>Quantity<input aria-label={`Quantity for ${line.name}`} disabled={disabled} min="1" onChange={(event) => setQuantity(line.id, Number(event.target.value))} type="number" value={line.quantity} /></label><button className="admin-button compact-admin-button danger" disabled={disabled} onClick={() => remove(line.id)} type="button">Remove</button></li>
 }
 
+function errorMessage(reason: unknown, label: string) {
+  if (reason instanceof ApiError) return `${reason.code}: ${reason.message}`
+  return `The ${label} result is uncertain. Retry without changing its quantity, or edit it to start a new attempt.`
+}
+
 export default function Review() {
-  const navigate = useNavigate()
-  const { lines: basketLines, groupLines, idempotencyKey, completeGroup, clear } = useBasket()
+  const { lines: basketLines, groupLines, idempotencyKey, completeGroup, remove, clear } = useBasket()
   const kioskMember = getKioskMember()
   const [submitting, setSubmitting] = useState(false)
-  const [receipt, setReceipt] = useState<ReviewReceipt | null>(null)
-  const [error, setError] = useState('')
+  const [receipts, setReceipts] = useState<SubmittedReceipt[]>([])
+  const [groupErrors, setGroupErrors] = useState<Partial<Record<BasketGroup, string>>>({})
 
-  async function submitOpenCheckout() {
-    const lines = groupLines('open')
-    if (!kioskMember || !lines.length || submitting) return
+  async function submitAll() {
+    if (submitting) return
+    const byGroup: Record<BasketGroup, BasketLine[]> = {
+      open: groupLines('open'),
+      locked: groupLines('locked'),
+      consumables: groupLines('consumables'),
+    }
+    if (!byGroup.open.length && !byGroup.locked.length && !byGroup.consumables.length) return
     setSubmitting(true)
-    setError('')
-    try {
-      const result = await apiFetch<{ reference: string; dueAt: string }>('/checkouts', {
-        method: 'POST',
-        body: JSON.stringify({
-          lines: lines.map((line) => ({ componentId: line.id, quantity: line.quantity })),
-          idempotencyKey: idempotencyKey('open'),
-        }),
-      })
-      completeGroup('open')
-      setReceipt({ kind: 'CHECKOUT', reference: result.reference, dueAt: result.dueAt })
-      if (!basketLines.some((line) => line.group !== 'open')) {
+    setGroupErrors({})
+    const newReceipts: SubmittedReceipt[] = []
+    const errors: Partial<Record<BasketGroup, string>> = {}
+    let remaining = false
+
+    if (byGroup.open.length) {
+      if (!kioskMember) {
+        errors.open = 'Open checkouts require an authorized lab PC. This group is still in your basket.'
+        remaining = true
+      } else {
+        try {
+          const result = await apiFetch<{ reference: string; dueAt: string }>('/checkouts', {
+            method: 'POST',
+            body: JSON.stringify({
+              lines: byGroup.open.map((line) => ({ componentId: line.id, quantity: line.quantity })),
+              idempotencyKey: idempotencyKey('open'),
+            }),
+          })
+          completeGroup('open')
+          newReceipts.push({ group: 'open', reference: result.reference, dueAt: result.dueAt })
+        } catch (reason) {
+          errors.open = errorMessage(reason, 'checkout')
+          remaining = true
+        }
+      }
+    }
+
+    if (byGroup.locked.length) {
+      try {
+        const result = await apiFetch<{ reference: string }>('/requests', {
+          method: 'POST',
+          body: JSON.stringify({
+            lines: byGroup.locked.map((line) => ({ componentId: line.id, quantity: line.quantity })),
+            idempotencyKey: idempotencyKey('locked'),
+          }),
+        })
+        completeGroup('locked')
+        newReceipts.push({ group: 'locked', reference: result.reference })
+      } catch (reason) {
+        errors.locked = errorMessage(reason, 'request')
+        remaining = true
+      }
+    }
+
+    if (byGroup.consumables.length) {
+      if (!kioskMember) {
+        errors.consumables = 'Consumable takes require an authorized lab PC. This group is still in your basket.'
+        remaining = true
+      } else {
+        const failedItems: string[] = []
+        for (const line of byGroup.consumables) {
+          try {
+            const result = await apiFetch<{ reference: string }>('/consumption', {
+              method: 'POST',
+              body: JSON.stringify({
+                componentId: line.id,
+                quantity: line.quantity,
+                idempotencyKey: idempotencyKey('consumables', line.id),
+              }),
+            })
+            remove(line.id)
+            newReceipts.push({ group: 'consumables', reference: result.reference })
+          } catch (reason) {
+            failedItems.push(`${line.name}: ${errorMessage(reason, 'consumption')}`)
+          }
+        }
+        if (failedItems.length) {
+          errors.consumables = failedItems.join(' · ')
+          remaining = true
+        }
+      }
+    }
+
+    if (newReceipts.length) setReceipts((current) => [...current, ...newReceipts])
+    setGroupErrors(errors)
+    if (!remaining) {
+      if (kioskMember) {
         clearKioskMember()
-        clear()
         void apiFetch('/kiosk/session/end', { method: 'POST', body: '{}' }).catch(() => undefined)
       }
-    } catch (reason) {
-      if (reason instanceof ApiError) setError(`${reason.code}: ${reason.message}`)
-      else setError('The checkout result is uncertain. Retry with the same basket, or edit a quantity to start a new attempt.')
-    } finally {
-      setSubmitting(false)
+      clear()
     }
+    setSubmitting(false)
   }
 
-  async function submitLockedRequest() {
-    const lines = groupLines('locked')
-    if (!lines.length || submitting) return
-    setSubmitting(true)
-    setError('')
-    try {
-      const result = await apiFetch<{ reference: string }>('/requests', {
-        method: 'POST',
-        body: JSON.stringify({
-          lines: lines.map((line) => ({ componentId: line.id, quantity: line.quantity })),
-          idempotencyKey: idempotencyKey('locked'),
-        }),
-      })
-      completeGroup('locked')
-      setReceipt({ kind: 'REQUEST', reference: result.reference })
-      if (!basketLines.some((line) => line.group !== 'locked')) {
-        if (kioskMember) {
-          clearKioskMember()
-          void apiFetch('/kiosk/session/end', { method: 'POST', body: '{}' }).catch(() => undefined)
-        }
-        clear()
-      }
-    } catch (reason) {
-      if (reason instanceof ApiError) setError(`${reason.code}: ${reason.message}`)
-      else setError('The request result is uncertain. Retry with the same basket, or edit a quantity to start a new attempt.')
-    } finally {
-      setSubmitting(false)
-    }
+  if (receipts.length > 0 && basketLines.length === 0) {
+    const onlyOpenCheckout = receipts.length === 1 && receipts[0].group === 'open'
+    return <main className="member-page"><section aria-live="polite" className="checkout-receipt-card"><div className="admin-eyebrow">LAB ACTIVITY RECORDED</div><h1>{onlyOpenCheckout ? 'Items checked out' : 'Your items are submitted'}</h1><p>Keep these references if you need help from the lab team.</p><ul className="review-receipt-list">{receipts.map((receipt, index) => <li key={`${receipt.reference}-${index}`}><span>{receipt.group === 'open' ? 'Open checkout' : receipt.group === 'locked' ? 'Locked request' : 'Consumable take'}</span><strong>{receipt.reference}</strong>{receipt.dueAt && <small>Due {new Date(receipt.dueAt).toLocaleDateString()}</small>}</li>)}</ul><Link className="admin-button primary" to="/my">View member portal</Link></section></main>
   }
 
-  if (receipt && basketLines.length === 0) {
-    return <main className="member-page"><section aria-live="polite" className="checkout-receipt-card"><div className="admin-eyebrow">{receipt.kind === 'CHECKOUT' ? 'CHECKOUT RECORDED' : 'REQUEST SUBMITTED'}</div><h1>{receipt.kind === 'CHECKOUT' ? 'Items checked out' : 'Request sent for review'}</h1><p>{receipt.kind === 'CHECKOUT' ? 'Show this receipt to the lab supervisor if you need help.' : 'An inventory manager will review the request before any stock is handed over.'}</p><strong>{receipt.reference}</strong>{receipt.dueAt && <span>Due {new Date(receipt.dueAt).toLocaleDateString()}</span>}<button className="admin-button primary" onClick={() => navigate(receipt.kind === 'CHECKOUT' ? '/kiosk' : '/requests', { replace: true })} type="button">{receipt.kind === 'CHECKOUT' ? 'Return to kiosk' : 'View requests'}</button></section></main>
-  }
+  const canSubmit = groupLines('locked').length > 0 || (Boolean(kioskMember) && (groupLines('open').length > 0 || groupLines('consumables').length > 0))
   return (
     <main className="member-page">
-      <header className="member-page-head"><div><div className="admin-eyebrow">BASKET REVIEW</div><h1>Review your items</h1><p>Each item is grouped by the action needed to get it from the lab.</p></div><Link className="admin-button" to="/browse">Back to browse</Link></header>
+      <header className="member-page-head"><div><div className="admin-eyebrow">BASKET REVIEW</div><h1>Review your items</h1><p>Available groups submit in order: open checkout, locked request, then consumable takes.</p></div><Link className="admin-button" to="/browse">Back to browse</Link></header>
       {kioskMember && <p className="kiosk-review-status"><span aria-hidden="true" /> Lab session active for {kioskMember.name}</p>}
-      {receipt && <p className="admin-message" role="status">{receipt.kind === 'CHECKOUT' ? `Checkout ${receipt.reference} recorded.` : `Request ${receipt.reference} submitted.`} The remaining basket groups are still ready for review.</p>}
-      {error && <p className="admin-message error" role="alert">{error}</p>}
+      {receipts.length > 0 && <section aria-live="polite" className="admin-message"><strong>Completed groups</strong><ul>{receipts.map((receipt, index) => <li key={`${receipt.reference}-${index}`}>{receipt.group === 'open' ? 'Checkout' : receipt.group === 'locked' ? 'Request' : 'Consumable'} · {receipt.reference}</li>)}</ul></section>}
       <section className="review-group-grid">{groups.map((group) => {
         const lines = groupLines(group.id)
         const blocked = group.restriction === 'kiosk' && !kioskMember
         return <article className={`admin-card review-group-card${blocked ? ' disabled' : ''}`} key={group.id}>
           <div className="review-group-heading"><div><span className="admin-eyebrow">{group.restriction === 'kiosk' ? 'LAB PC ONLY' : 'AVAILABLE ANYWHERE'}</span><h2>{group.title}</h2></div><span className={blocked ? 'admin-pill warning' : 'admin-pill'}>{lines.length} {lines.length === 1 ? 'item' : 'items'}</span></div>
           <p className="admin-muted">{group.description}</p>
-          {blocked && <div className="review-remote-notice">Open checkouts and consumable takes are disabled remotely. Continue on an authorized lab kiosk.</div>}
+          {blocked && lines.length > 0 && <div className="review-remote-notice">This group stays in your basket until you continue from an authorized lab PC.</div>}
           {lines.length ? <ul className="review-basket-list">{lines.map((line) => <ReviewLine disabled={submitting} key={line.id} line={line} />)}</ul> : <p className="member-empty-state">No items in this group.</p>}
-          {group.id === 'open' && lines.length > 0 && kioskMember && <button className="admin-button primary" disabled={submitting} onClick={() => void submitOpenCheckout()} type="button">{submitting ? 'Submitting checkout…' : 'Submit open checkout'}</button>}
-          {group.id === 'locked' && lines.length > 0 && <button className="admin-button primary" disabled={submitting} onClick={() => void submitLockedRequest()} type="button">{submitting ? 'Submitting request…' : 'Submit locked request'}</button>}
-          {group.id === 'consumables' && lines.length > 0 && <p className="review-next-step">Consumable takes are recorded at an authorized lab PC.</p>}
+          {groupErrors[group.id] && <p className="admin-message error" role="alert">{groupErrors[group.id]}</p>}
         </article>
       })}</section>
+      <button className="admin-button primary" disabled={!canSubmit || submitting} onClick={() => void submitAll()} type="button">{submitting ? 'Submitting available groups…' : groupLines('open').length > 0 && groupLines('locked').length === 0 && groupLines('consumables').length === 0 ? 'Submit open checkout' : 'Submit available groups'}</button>
     </main>
   )
 }

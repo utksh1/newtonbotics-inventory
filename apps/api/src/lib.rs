@@ -72,6 +72,8 @@ pub fn build_router(state: AppState) -> Router {
         .merge(routes::kiosk::router(include_simulate_tap))
         .merge(routes::catalog::router())
         .merge(routes::checkouts::router())
+        .merge(routes::consumption::router())
+        .merge(routes::issues::router())
         .merge(routes::returns::router())
         .merge(routes::requests::router())
         .merge(routes::admin_members::router())
@@ -112,6 +114,11 @@ async fn kiosk_response_headers(
         || path.starts_with("/api/requests")
         || path.starts_with("/api/me/requests")
         || path.starts_with("/api/admin/requests")
+        || path.starts_with("/api/issues")
+        || path.starts_with("/api/me/issues")
+        || path.starts_with("/api/admin/issues")
+        || path == "/api/admin/repairs"
+        || path == "/api/admin/disposals"
         || path.starts_with("/api/admin/returns/");
     let kiosk_token = crate::auth::kiosk::cookie_token(request.headers(), "nb_kiosk");
     let device_token = crate::auth::kiosk::cookie_token(request.headers(), "nb_kiosk_device");
