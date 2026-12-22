@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { apiFetch } from '../../api'
 import { ThemeToggle } from '../../components/ThemeToggle'
+import { useBasket } from '../../context/BasketContext'
 import { clearKioskMember, setKioskMember, type KioskMember } from './session'
 
 type KioskStatus = { authorized: boolean; deviceLabel?: string }
@@ -13,6 +14,7 @@ function developmentTapPath() {
 
 export default function KioskWelcome() {
   const navigate = useNavigate()
+  const { clear: clearBasket } = useBasket()
   const [status, setStatus] = useState<KioskStatus | null>(null)
   const [studentId, setStudentId] = useState('')
   const [message, setMessage] = useState('')
@@ -24,6 +26,7 @@ export default function KioskWelcome() {
   useEffect(() => {
     let active = true
     clearKioskMember()
+    clearBasket()
     async function initialize() {
       try {
         await apiFetch('/kiosk/session/end', { method: 'POST', body: '{}' })
@@ -35,7 +38,7 @@ export default function KioskWelcome() {
     }
     void initialize()
     return () => { active = false }
-  }, [])
+  }, [clearBasket])
 
   async function identify(identifier: string, mode: 'card' | 'studentId', simulate = false) {
     if (!identifier.trim() || busy) return
@@ -47,7 +50,7 @@ export default function KioskWelcome() {
         method: 'POST',
         body: JSON.stringify({ identifier: identifier.trim(), ...(simulate ? {} : { mode }) }),
       })
-      setKioskMember(result.member)
+      setKioskMember(result.member, result.timeoutSeconds)
       navigate('/kiosk/home', { replace: true, state: { timeoutSeconds: result.timeoutSeconds } })
     } catch {
       setMessage('')

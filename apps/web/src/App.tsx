@@ -15,14 +15,19 @@ import Settings from './pages/admin/Settings'
 import Members from './pages/admin/Members'
 import KioskWelcome from './pages/kiosk/KioskWelcome'
 import { KioskHome } from './pages/kiosk/KioskHome'
-import { getKioskMember } from './pages/kiosk/session'
+import { getKioskMember, getKioskTimeoutSeconds } from './pages/kiosk/session'
+import { BasketProvider } from './context/BasketContext'
+import Browse from './pages/member/Browse'
+import MemberPortal from './pages/member/MemberPortal'
+import Review from './pages/member/Review'
+import { KioskPrivacyBoundary } from './pages/kiosk/KioskPrivacyBoundary'
 
 function KioskHomeRoute() {
   const location = useLocation()
   const state = location.state as { timeoutSeconds?: number } | null
   const member = getKioskMember()
   if (!member) return <Navigate replace to="/kiosk" />
-  return <KioskHome initialMember={member} timeoutSeconds={state?.timeoutSeconds ?? 120} />
+  return <KioskHome initialMember={member} timeoutSeconds={state?.timeoutSeconds ?? getKioskTimeoutSeconds()} />
 }
 
 function Home() {
@@ -33,16 +38,16 @@ function Home() {
           <span className="brand-mark" aria-hidden="true">N</span>
           <span>NewtonBotics<span className="brand-subtitle">LAB INVENTORY</span></span>
         </Link>
-        <span className="status-pill"><span /> Foundation online</span>
+        <span className="status-pill"><span /> Lab inventory</span>
       </header>
       <section className="welcome-card">
-        <div className="eyebrow">INVENTORY SYSTEM · FOUNDATION</div>
+        <div className="eyebrow">NEWTONBOTICS LAB</div>
         <h1>Build, borrow, <span>make.</span></h1>
-        <p>The NewtonBotics lab inventory portal is coming together. This foundation connects the application to its database and cache so the member, kiosk, and admin workflows can be added safely.</p>
+        <p>Find the tools and parts available in the lab, check your current loans, and keep your project moving.</p>
         <div className="welcome-actions">
           <Link className="primary-button" to="/browse">Open inventory <span aria-hidden="true">→</span></Link>
           <Link className="quiet-button member-login-link" to="/login">Member sign in</Link>
-          <span className="muted-note">Catalog setup is part of the next build task.</span>
+          <span className="muted-note">Browse by category, storage area, or item type.</span>
         </div>
       </section>
       <footer>NewtonBotics · Lab tools, accounted for.</footer>
@@ -59,7 +64,7 @@ function AdminComingSoon({ title }: { title: string }) {
 }
 
 export default function App() {
-  return <Routes>
+  return <BasketProvider><KioskPrivacyBoundary /><Routes>
     <Route path="/" element={<Home />} />
     <Route path="/login" element={<Login />} />
     <Route path="/register" element={<Register />} />
@@ -68,6 +73,9 @@ export default function App() {
     <Route path="/auth/reset-password" element={<ResetPassword />} />
     <Route path="/auth/invite" element={<InviteAccept />} />
     <Route path="/profile" element={<Profile />} />
+    <Route path="/my" element={<MemberPortal />} />
+    <Route path="/browse" element={<Browse />} />
+    <Route path="/review" element={<Review />} />
     <Route path="/kiosk" element={<KioskWelcome />} />
     <Route path="/kiosk/home" element={<KioskHomeRoute />} />
     <Route path="/onboarding" element={<Onboarding />} />
@@ -85,5 +93,5 @@ export default function App() {
       <Route path="settings" element={<Settings />} />
     </Route>
     <Route path="*" element={<NotReady />} />
-  </Routes>
+  </Routes></BasketProvider>
 }

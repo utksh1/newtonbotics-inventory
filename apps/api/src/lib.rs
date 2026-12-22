@@ -70,6 +70,7 @@ pub fn build_router(state: AppState) -> Router {
         .merge(routes::admin_dashboard::router())
         .merge(routes::admin_kiosk::router())
         .merge(routes::kiosk::router(include_simulate_tap))
+        .merge(routes::catalog::router())
         .merge(routes::admin_members::router())
         .merge(routes::admin_inventory::router())
         .merge(routes::media_exports::router())

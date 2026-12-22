@@ -961,7 +961,7 @@ git commit -m "feat(kiosk): authorized lab-PC cookie, card/studentId identify, s
   - `GET /api/me/history` -> member's closed checkouts, requests, consumables, and issues
   - Web: `MemberPortal.tsx` (`/my`), `Browse.tsx` (thumbnails/SVG placeholders, storage & consumable threshold badges, basket controls), `Review.tsx` (3 grouped cards: Open Checkout [Lab PC only], Locked Request [Anywhere], Consumables [Lab PC only]).
 
-- [ ] **Step 1: Write the failing catalog & remote borrowings tests**
+- [x] **Step 1: Write the failing catalog & remote borrowings tests**
 
 ```rust
 // apps/api/tests/catalog_and_portal.rs
@@ -986,21 +986,21 @@ async fn remote_member_reads_catalog_and_borrowings_with_computed_overdue_flag()
 }
 ```
 
-- [ ] **Step 2: Run to verify tests fail**
+- [x] **Step 2: Run to verify tests fail**
 
 Run: `cargo test --manifest-path apps/api/Cargo.toml --test catalog_and_portal`
 Expected: FAIL — catalog and `/api/me/*` routes missing.
 
-- [ ] **Step 3: Implement catalog & member portal endpoints, `BasketContext`, `MemberPortal.tsx`, `Browse.tsx`, and `Review.tsx`**
+- [x] **Step 3: Implement catalog & member portal endpoints, `BasketContext`, `MemberPortal.tsx`, `Browse.tsx`, and `Review.tsx`**
 
 Ensure `/my` and `/browse` work cleanly from both personal logins (`nb_session`) and kiosk tap sessions (`nb_kiosk`). Each basket group gets one idempotency key that remains stable through uncertain network outcomes; retry with the same payload/key, and issue a new key only when the group payload changes. On kiosk, persist only the opaque in-flight key in `sessionStorage`, not member details or basket contents.
 
-- [ ] **Step 4: Run tests and typecheck to verify they pass**
+- [x] **Step 4: Run tests and typecheck to verify they pass**
 
 Run: `cargo test --manifest-path apps/api/Cargo.toml --test catalog_and_portal && npm run typecheck`
 Expected: PASS — remote catalog read, Redis caching, and read-time overdue computation green.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add apps/api/src apps/api/tests apps/web/src
