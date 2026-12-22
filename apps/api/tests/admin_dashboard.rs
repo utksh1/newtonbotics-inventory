@@ -25,7 +25,7 @@ async fn overview_settings_and_invite_lifecycle_are_admin_controlled() {
     app.seed_component(category, "ESP32", "RETURNABLE", "OPEN", 5, None)
         .await;
     sqlx::query(
-        "INSERT INTO user_accounts (id, email, email_verified, name, role, account_status) VALUES ($1, 'signup@club.edu', true, 'Signup', 'MEMBER', 'PENDING_APPROVAL')",
+        "INSERT INTO user_accounts (id, email, email_verified, name, role, account_status) VALUES ($1, 'signup@nst.rishihood.edu.in', true, 'Signup', 'MEMBER', 'PENDING_APPROVAL')",
     )
     .bind(uuid::Uuid::new_v4())
     .execute(&app.pool)
@@ -80,14 +80,14 @@ async fn overview_settings_and_invite_lifecycle_are_admin_controlled() {
     let created = app
         .post_with_cookie(
             "/api/admin/users",
-            serde_json::json!({ "email": "core@club.edu", "name": "Core", "role": "USER" }),
+            serde_json::json!({ "email": "core@nst.rishihood.edu.in", "name": "Core", "role": "USER" }),
             Some(&admin),
         )
         .await;
     assert_eq!(created.status(), StatusCode::CREATED);
     let invited_user_id: uuid::Uuid = created.json()["id"].as_str().unwrap().parse().unwrap();
     assert_eq!(
-        app.login_user_with_password("core@club.edu", "unused")
+        app.login_user_with_password("core@nst.rishihood.edu.in", "unused")
             .await
             .status(),
         StatusCode::UNAUTHORIZED
@@ -116,17 +116,17 @@ async fn overview_settings_and_invite_lifecycle_are_admin_controlled() {
     assert_eq!(
         app.post(
             "/api/auth/passkey/login/start",
-            serde_json::json!({ "email": "core@club.edu" }),
+            serde_json::json!({ "email": "core@nst.rishihood.edu.in" }),
         )
         .await
         .status(),
         StatusCode::UNAUTHORIZED
     );
     let invite_token = app
-        .last_email_token_for("core@club.edu", "/auth/invite?token=")
+        .last_email_token_for("core@nst.rishihood.edu.in", "/auth/invite?token=")
         .await;
 
-    app.stub_google_user("invited-google", "core@club.edu", true, "Core")
+    app.stub_google_user("invited-google", "core@nst.rishihood.edu.in", true, "Core")
         .await;
     let google = app.complete_google_oauth().await;
     assert_eq!(google.status(), StatusCode::FOUND);
@@ -138,11 +138,11 @@ async fn overview_settings_and_invite_lifecycle_are_admin_controlled() {
 
     app.post(
         "/api/auth/magic-link",
-        serde_json::json!({ "email": "core@club.edu" }),
+        serde_json::json!({ "email": "core@nst.rishihood.edu.in" }),
     )
     .await;
     let magic_token = app
-        .last_email_token_for("core@club.edu", "/auth/magic?token=")
+        .last_email_token_for("core@nst.rishihood.edu.in", "/auth/magic?token=")
         .await;
     let magic_redeem = app
         .post(
@@ -179,7 +179,7 @@ async fn invite_resend_cancel_expiry_binding_and_rate_limit_are_enforced() {
     let app = common::spawn_test_app().await;
     let admin = app.login_seeded_admin().await;
 
-    let (old_token, resend_user) = invite(&app, &admin, "resend@club.edu").await;
+    let (old_token, resend_user) = invite(&app, &admin, "resend@nst.rishihood.edu.in").await;
     let resent = app
         .post_with_cookie(
             &format!("/api/admin/users/{resend_user}/invite/resend"),
@@ -189,7 +189,7 @@ async fn invite_resend_cancel_expiry_binding_and_rate_limit_are_enforced() {
         .await;
     assert_eq!(resent.status(), StatusCode::OK);
     let current_token = app
-        .last_email_token_for("resend@club.edu", "/auth/invite?token=")
+        .last_email_token_for("resend@nst.rishihood.edu.in", "/auth/invite?token=")
         .await;
     assert_ne!(old_token, current_token);
     assert_eq!(
@@ -211,7 +211,7 @@ async fn invite_resend_cancel_expiry_binding_and_rate_limit_are_enforced() {
         StatusCode::OK
     );
 
-    let (cancel_token, cancel_user) = invite(&app, &admin, "cancel@club.edu").await;
+    let (cancel_token, cancel_user) = invite(&app, &admin, "cancel@nst.rishihood.edu.in").await;
     assert_eq!(
         app.post_with_cookie(
             &format!("/api/admin/users/{cancel_user}/invite/cancel"),
@@ -232,7 +232,7 @@ async fn invite_resend_cancel_expiry_binding_and_rate_limit_are_enforced() {
         StatusCode::BAD_REQUEST
     );
 
-    let (expired_token, expired_user) = invite(&app, &admin, "expired@club.edu").await;
+    let (expired_token, expired_user) = invite(&app, &admin, "expired@nst.rishihood.edu.in").await;
     sqlx::query(
         "UPDATE auth_tokens SET expires_at = now() - interval '1 second' WHERE user_id = $1 AND purpose = 'INVITE' AND used_at IS NULL",
     )
@@ -250,9 +250,10 @@ async fn invite_resend_cancel_expiry_binding_and_rate_limit_are_enforced() {
         StatusCode::BAD_REQUEST
     );
 
-    let (mismatched_token, mismatched_user) = invite(&app, &admin, "bound@club.edu").await;
+    let (mismatched_token, mismatched_user) =
+        invite(&app, &admin, "bound@nst.rishihood.edu.in").await;
     sqlx::query(
-        "UPDATE auth_tokens SET email = 'different@club.edu' WHERE user_id = $1 AND purpose = 'INVITE' AND used_at IS NULL",
+        "UPDATE auth_tokens SET email = 'different@nst.rishihood.edu.in' WHERE user_id = $1 AND purpose = 'INVITE' AND used_at IS NULL",
     )
     .bind(mismatched_user)
     .execute(&app.pool)
@@ -301,7 +302,7 @@ async fn dashboard_and_user_controls_require_admin_and_log_test_email() {
     assert_eq!(
         app.post_with_cookie(
             "/api/admin/test-email",
-            serde_json::json!({ "to": "check@club.edu" }),
+            serde_json::json!({ "to": "check@nst.rishihood.edu.in" }),
             Some(&user),
         )
         .await
@@ -311,14 +312,14 @@ async fn dashboard_and_user_controls_require_admin_and_log_test_email() {
     let sent = app
         .post_with_cookie(
             "/api/admin/test-email",
-            serde_json::json!({ "to": "check@club.edu" }),
+            serde_json::json!({ "to": "check@nst.rishihood.edu.in" }),
             Some(&admin),
         )
         .await;
     assert_eq!(sent.status(), StatusCode::OK);
     assert_eq!(
         app.mailer.messages().await.last().unwrap().to,
-        "check@club.edu"
+        "check@nst.rishihood.edu.in"
     );
     let action_count: i64 =
         sqlx::query_scalar("SELECT COUNT(*) FROM audit_logs WHERE action = 'TEST_EMAIL_SENT'")
@@ -327,7 +328,7 @@ async fn dashboard_and_user_controls_require_admin_and_log_test_email() {
             .expect("test-email audit row can be read");
     assert_eq!(action_count, 1);
 
-    let (token, user_id) = invite(&app, &admin, "role-change@club.edu").await;
+    let (token, user_id) = invite(&app, &admin, "role-change@nst.rishihood.edu.in").await;
     let role_update = app
         .patch_with_cookie(
             &format!("/api/admin/users/{user_id}"),
@@ -348,7 +349,7 @@ async fn dashboard_and_user_controls_require_admin_and_log_test_email() {
     );
     let login = app.post(
         "/api/auth/login",
-        serde_json::json!({ "email": "role-change@club.edu", "password": "secure password 123" }),
+        serde_json::json!({ "email": "role-change@nst.rishihood.edu.in", "password": "secure password 123" }),
     ).await;
     assert_eq!(login.status(), StatusCode::OK);
     assert_eq!(login.json()["user"]["role"], "ADMIN");

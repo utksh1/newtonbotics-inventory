@@ -8,15 +8,21 @@ use webauthn_rs::prelude::{CreationChallengeResponse, RequestChallengeResponse};
 #[tokio::test]
 async fn unverified_password_signup_cannot_block_google_oauth_or_preserve_its_password() {
     let app = common::spawn_test_app().await;
-    app.seed_member("Ada", "NB-20", Some("ada@club.edu")).await;
+    app.seed_member("Ada", "NB-20", Some("ada@nst.rishihood.edu.in"))
+        .await;
     app.post(
         "/api/auth/register",
-        json!({ "email": "ada@club.edu", "password": "attacker-password" }),
+        json!({ "email": "ada@nst.rishihood.edu.in", "password": "attacker-password" }),
     )
     .await;
 
-    app.stub_google_user("google-sub-ada", "ada@club.edu", true, "Ada Lovelace")
-        .await;
+    app.stub_google_user(
+        "google-sub-ada",
+        "ada@nst.rishihood.edu.in",
+        true,
+        "Ada Lovelace",
+    )
+    .await;
     let callback = app.complete_google_oauth().await;
     assert_eq!(callback.status(), 302);
     assert!(callback.cookie("nb_session").starts_with("nb_session="));
@@ -27,7 +33,7 @@ async fn unverified_password_signup_cannot_block_google_oauth_or_preserve_its_pa
     let bad_password = app
         .post(
             "/api/auth/login",
-            json!({ "email": "ada@club.edu", "password": "attacker-password" }),
+            json!({ "email": "ada@nst.rishihood.edu.in", "password": "attacker-password" }),
         )
         .await;
     assert_eq!(bad_password.status(), 401);
@@ -42,7 +48,7 @@ async fn passkey_registration_start_requires_an_authenticated_user() {
         .await;
     assert_eq!(anonymous.status(), 401);
     let cookie = app
-        .seed_active_user_session("passkey@club.edu", "Passkey Member")
+        .seed_active_user_session("passkey@nst.rishihood.edu.in", "Passkey Member")
         .await;
     let start = app
         .post_with_cookie(
@@ -60,10 +66,15 @@ async fn passkey_registration_start_requires_an_authenticated_user() {
 #[tokio::test]
 async fn google_rejects_unverified_email_and_oauth_state_is_single_use() {
     let app = common::spawn_test_app().await;
-    app.seed_member("Ada", "NB-21", Some("ada-unverified@club.edu"))
+    app.seed_member("Ada", "NB-21", Some("ada-unverified@nst.rishihood.edu.in"))
         .await;
-    app.stub_google_user("unverified-sub", "ada-unverified@club.edu", false, "Ada")
-        .await;
+    app.stub_google_user(
+        "unverified-sub",
+        "ada-unverified@nst.rishihood.edu.in",
+        false,
+        "Ada",
+    )
+    .await;
     let start = app.get("/api/auth/google/start").await;
     assert_eq!(start.status(), 302);
     let authorization = url::Url::parse(&start.location()).unwrap();
@@ -89,7 +100,7 @@ async fn google_rejects_unverified_email_and_oauth_state_is_single_use() {
             .ends_with("/login?oauthError=INVALID_TOKEN")
     );
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM user_accounts WHERE email = $1")
-        .bind("ada-unverified@club.edu")
+        .bind("ada-unverified@nst.rishihood.edu.in")
         .fetch_one(&app.pool)
         .await
         .unwrap();
@@ -101,10 +112,10 @@ async fn google_rejects_unverified_email_and_oauth_state_is_single_use() {
 async fn passkey_challenge_is_consumed_once_and_users_can_only_delete_their_own_keys() {
     let app = common::spawn_test_app().await;
     let first_cookie = app
-        .seed_active_user_session("first@club.edu", "First Member")
+        .seed_active_user_session("first@nst.rishihood.edu.in", "First Member")
         .await;
     let second_cookie = app
-        .seed_active_user_session("second@club.edu", "Second Member")
+        .seed_active_user_session("second@nst.rishihood.edu.in", "Second Member")
         .await;
     let start = app
         .post_with_cookie(
@@ -137,11 +148,12 @@ async fn passkey_challenge_is_consumed_once_and_users_can_only_delete_their_own_
         400
     );
 
-    let owner_id: uuid::Uuid =
-        sqlx::query_scalar("SELECT id FROM user_accounts WHERE email = 'first@club.edu'")
-            .fetch_one(&app.pool)
-            .await
-            .unwrap();
+    let owner_id: uuid::Uuid = sqlx::query_scalar(
+        "SELECT id FROM user_accounts WHERE email = 'first@nst.rishihood.edu.in'",
+    )
+    .fetch_one(&app.pool)
+    .await
+    .unwrap();
     let foreign_key_id = uuid::Uuid::new_v4();
     sqlx::query(
         "INSERT INTO passkey_credentials (id, user_id, credential_id, public_key_cbor, label) \
@@ -183,7 +195,7 @@ async fn passkey_challenge_is_consumed_once_and_users_can_only_delete_their_own_
 async fn soft_authenticator_can_register_sign_in_rename_and_delete_a_passkey() {
     let app = common::spawn_test_app().await;
     let cookie = app
-        .seed_active_user_session("webauthn@club.edu", "WebAuthn Member")
+        .seed_active_user_session("webauthn@nst.rishihood.edu.in", "WebAuthn Member")
         .await;
     let origin = Url::parse("http://localhost:5173").unwrap();
     let mut authenticator = SoftPasskey::new(true);
@@ -215,7 +227,7 @@ async fn soft_authenticator_can_register_sign_in_rename_and_delete_a_passkey() {
     assert_eq!(registered.status(), 200, "{:?}", registered.json());
     let passkey_id = registered.json()["id"].as_str().unwrap();
 
-    sqlx::query("UPDATE user_accounts SET account_status = 'PENDING_APPROVAL' WHERE email = 'webauthn@club.edu'")
+    sqlx::query("UPDATE user_accounts SET account_status = 'PENDING_APPROVAL' WHERE email = 'webauthn@nst.rishihood.edu.in'")
         .execute(&app.pool)
         .await
         .unwrap();
@@ -223,7 +235,7 @@ async fn soft_authenticator_can_register_sign_in_rename_and_delete_a_passkey() {
     let login_start = app
         .post(
             "/api/auth/passkey/login/start",
-            json!({ "email": "webauthn@club.edu" }),
+            json!({ "email": "webauthn@nst.rishihood.edu.in" }),
         )
         .await;
     assert_eq!(login_start.status(), 200);

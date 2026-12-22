@@ -300,6 +300,7 @@ async fn create_user(
     let actor = require_auth(&headers, &state.pool, &state.redis).await?;
     require_role(&actor, Role::Admin)?;
     let email = crate::routes::auth::normalize_email(&body.email)?;
+    crate::routes::auth::ensure_signup_email_domain(&email)?;
     let name = validate_name(&body.name)?;
     validate_invite_role(&body.role)?;
     let (raw_token, token_hash) = generate_opaque_token();

@@ -13,7 +13,7 @@ async function register(page: import('@playwright/test').Page, email: string, pa
 }
 
 test('a pending sign-up keeps its own password even if someone re-registers the address', async ({ page }) => {
-  const email = `e2e-bound-${crypto.randomUUID()}@example.test`
+  const email = `e2e-bound-${crypto.randomUUID()}@nst.rishihood.edu.in`
   try {
     await register(page, email, OWNER_PASSWORD)
     const before = await accountSnapshot(email)

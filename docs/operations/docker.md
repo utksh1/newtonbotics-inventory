@@ -20,10 +20,10 @@ The local `compose.yaml` publishes ports 3000, 5432 and 6379 for the app and loc
 ```sh
 docker compose up -d --build
 docker compose ps
-curl -fsS http://127.0.0.1:3000/api/health
+curl -fsS http://localhost:3000/api/health
 ```
 
-Open `http://127.0.0.1:3000` for the frontend and use that same origin for sign-in and passkeys. Rebuild with `docker compose up -d --build` after changing source code. Database migrations run automatically when the API starts.
+Open `http://localhost:3000` for the frontend and use that same origin for sign-in and passkeys. Rebuild with `docker compose up -d --build` after changing source code. Database migrations run automatically when the API starts.
 
 ## First production deploy
 

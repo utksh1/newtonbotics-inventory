@@ -5,19 +5,20 @@ use serde_json::json;
 #[tokio::test]
 async fn password_registration_requires_verification_and_links_pre_enrolled_member() {
     let app = common::spawn_test_app().await;
-    app.seed_member("Ada", "NB-10", Some("ada@club.edu")).await;
+    app.seed_member("Ada", "NB-10", Some("ada@nst.rishihood.edu.in"))
+        .await;
 
     let registered = app
         .post(
             "/api/auth/register",
-            json!({ "email": "ada@club.edu", "password": "correct horse battery staple" }),
+            json!({ "email": "ada@nst.rishihood.edu.in", "password": "correct horse battery staple" }),
         )
         .await;
     assert_eq!(registered.status(), 201);
     let before_verify = app
         .post(
             "/api/auth/login",
-            json!({ "email": "ada@club.edu", "password": "correct horse battery staple" }),
+            json!({ "email": "ada@nst.rishihood.edu.in", "password": "correct horse battery staple" }),
         )
         .await;
     assert_eq!(before_verify.status(), 401);
@@ -36,7 +37,7 @@ async fn password_registration_requires_verification_and_links_pre_enrolled_memb
     let after_verify = app
         .post(
             "/api/auth/login",
-            json!({ "email": "ada@club.edu", "password": "correct horse battery staple" }),
+            json!({ "email": "ada@nst.rishihood.edu.in", "password": "correct horse battery staple" }),
         )
         .await;
     assert_eq!(after_verify.status(), 200);
@@ -46,10 +47,13 @@ async fn password_registration_requires_verification_and_links_pre_enrolled_memb
 #[tokio::test]
 async fn magic_link_activates_member_and_password_reset_revokes_old_sessions() {
     let app = common::spawn_test_app().await;
-    app.seed_member("Grace", "NB-11", Some("grace@club.edu"))
+    app.seed_member("Grace", "NB-11", Some("grace@nst.rishihood.edu.in"))
         .await;
-    app.post("/api/auth/magic-link", json!({ "email": "grace@club.edu" }))
-        .await;
+    app.post(
+        "/api/auth/magic-link",
+        json!({ "email": "grace@nst.rishihood.edu.in" }),
+    )
+    .await;
     let token = app.last_email_token("/auth/magic?token=").await;
     let redeemed = app
         .post("/api/auth/magic-link/redeem", json!({ "token": token }))
@@ -60,7 +64,7 @@ async fn magic_link_activates_member_and_password_reset_revokes_old_sessions() {
 
     app.post(
         "/api/auth/forgot-password",
-        json!({ "email": "grace@club.edu" }),
+        json!({ "email": "grace@nst.rishihood.edu.in" }),
     )
     .await;
     let reset_token = app.last_email_token("/auth/reset-password?token=").await;
@@ -83,12 +87,12 @@ async fn verified_magic_link_replaces_unverified_password_signup() {
     let app = common::spawn_test_app().await;
     app.post(
         "/api/auth/register",
-        json!({ "email": "member@club.edu", "password": "attacker chosen password" }),
+        json!({ "email": "member@nst.rishihood.edu.in", "password": "attacker chosen password" }),
     )
     .await;
     app.post(
         "/api/auth/magic-link",
-        json!({ "email": "member@club.edu" }),
+        json!({ "email": "member@nst.rishihood.edu.in" }),
     )
     .await;
     let token = app.last_email_token("/auth/magic?token=").await;
@@ -100,7 +104,7 @@ async fn verified_magic_link_replaces_unverified_password_signup() {
     let login = app
         .post(
             "/api/auth/login",
-            json!({ "email": "member@club.edu", "password": "attacker chosen password" }),
+            json!({ "email": "member@nst.rishihood.edu.in", "password": "attacker chosen password" }),
         )
         .await;
     assert_eq!(login.status(), 401);

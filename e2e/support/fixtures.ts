@@ -41,7 +41,7 @@ export type KioskCatalogFixture = {
 export async function createSession(role: 'ADMIN' | 'MEMBER' = 'ADMIN', accountStatus = 'ACTIVE', memberId: string | null = null): Promise<SessionFixture> {
   await ensureRedis()
   const id = randomUUID()
-  const email = `e2e-${role.toLowerCase()}-${id}@example.test`
+  const email = `e2e-${role.toLowerCase()}-${id}@nst.rishihood.edu.in`
   const token = randomBytes(32).toString('hex')
   await pool.query(
     "INSERT INTO user_accounts (id, email, email_verified, name, role, account_status, member_id) VALUES ($1, $2, true, 'E2E Member', $3, $4, $5)",
@@ -67,7 +67,7 @@ export async function installSession(page: Page, session: SessionFixture) {
 export async function seedMember(name = 'E2E Member') {
   const memberId = randomUUID()
   const studentId = `E2E-${randomUUID().slice(0, 8).toUpperCase()}`
-  const email = `e2e-member-${memberId}@example.test`
+  const email = `e2e-member-${memberId}@nst.rishihood.edu.in`
   await pool.query(
     "INSERT INTO members (id, name, student_id, email) VALUES ($1, $2, $3, $4)",
     [memberId, name, studentId, email],
@@ -77,7 +77,7 @@ export async function seedMember(name = 'E2E Member') {
 
 export async function seedInvitation(role: 'ADMIN' | 'USER', expiresInMinutes = 15) {
   const id = randomUUID()
-  const email = `e2e-invited-${role.toLowerCase()}-${id}@example.test`
+  const email = `e2e-invited-${role.toLowerCase()}-${id}@nst.rishihood.edu.in`
   const token = randomBytes(32).toString('hex')
   const tokenHash = createHash('sha256').update(token).digest('hex')
   await pool.query(
@@ -97,7 +97,7 @@ export async function linkAccountToMember(userId: string, memberId: string) {
 
 export async function seedEmailVerificationAccount() {
   const id = randomUUID()
-  const email = `e2e-verify-${id}@example.test`
+  const email = `e2e-verify-${id}@nst.rishihood.edu.in`
   const token = randomBytes(32).toString('hex')
   const tokenHash = createHash('sha256').update(token).digest('hex')
   await pool.query(

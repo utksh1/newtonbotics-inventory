@@ -8,6 +8,8 @@ Inventory, loan, and kiosk system for the NewtonBotics robotics lab. It is a Rea
 
 The full behaviour contract is in [`docs/superpowers/specs/2026-12-22-newtonbotics-inventory-design.md`](docs/superpowers/specs/2026-12-22-newtonbotics-inventory-design.md).
 
+New accounts must use `@nst.rishihood.edu.in` or an address on a subdomain of `rishihood.edu.in`. Email/password signup sends a 15-minute verification link; Google and magic-link signups verify ownership through their provider or sign-in link. Existing accounts can still sign in and reset their password.
+
 ## Repository layout
 
 | Path | Contents |
@@ -23,7 +25,7 @@ The full behaviour contract is in [`docs/superpowers/specs/2026-12-22-newtonboti
 1. Install Docker Compose. Rust, Node.js and npm are only needed for source development and tests.
 2. Start the frontend, API, PostgreSQL 16 and Redis 7 together: `docker compose up -d --build`.
 
-Open `http://127.0.0.1:3000`. Use that exact origin for sign-in and passkeys. The single container serves the built frontend and API and exposes PostgreSQL and Redis on ports 5432 and 6379 for local tooling. To rebuild after source changes, run `docker compose up -d --build` again.
+Open `http://localhost:3000`. Use that exact origin for sign-in and passkeys. The single container serves the built frontend and API and exposes PostgreSQL and Redis on ports 5432 and 6379 for local tooling. To rebuild after source changes, run `docker compose up -d --build` again.
 
 ### Create the first admin
 

@@ -127,6 +127,7 @@ function oauthErrorMessage(code: string | null) {
   switch (code) {
     case 'OAUTH_DENIED': return 'Google sign-in was cancelled. Try again or choose another sign-in method.'
     case 'EMAIL_UNVERIFIED': return 'Google did not verify this email address. Try another sign-in method.'
+    case 'EMAIL_DOMAIN_NOT_ALLOWED': return 'Use your @nst.rishihood.edu.in email or an address on a Rishihood subdomain.'
     case 'ACCOUNT_PENDING': return 'This account is waiting for administrator action. Contact a lab administrator.'
     case 'STATE_CONFLICT': return 'This Google account is linked to another NewtonBotics account.'
     case 'INVALID_TOKEN': return 'Google sign-in could not be verified. Start the sign-in again.'
