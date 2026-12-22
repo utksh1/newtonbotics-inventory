@@ -1,9 +1,39 @@
+# Secrets and local environment (the *.example files stay tracked)
 .env
-.env.*.local
+.env.*
+!.env.example
+!.env.production.example
+
+# Dependencies and build output
 node_modules/
-*.tsbuildinfo
-apps/web/dist/
 target/
+dist/
+apps/web/dist/
+*.tsbuildinfo
 coverage/
-playwright-report/
+
+# Test output
 test-results/
+playwright-report/
+blob-report/
+
+# Database dumps and backups must never be committed (they contain member data)
+*.dump
+*.sql.gz
+*.pgdump
+backups/
+
+# Logs
+*.log
+npm-debug.log*
+
+# OS and editor files
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# Local agent state and scratch space
+.claude/
+.codex/
+scratch/
