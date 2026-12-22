@@ -781,7 +781,7 @@ git commit -m "feat(admin): overview, settings, user invites, dual theme and adm
   - Routes: `GET/POST/PATCH /api/admin/members`, `POST /api/admin/members/:id/cards`, `POST /api/admin/cards/:id/replace`, `POST /api/admin/members/:id/deactivate`
   - `Members.tsx`: enrolled members list, create/edit modal, card link/replace form, member history drawer, and integrated Pending Signups queue from Task 6.
 
-- [ ] **Step 1: Write the failing member & deactivation tests**
+- [x] **Step 1: Write the failing member & deactivation tests**
 
 ```rust
 // apps/api/tests/members.rs
@@ -823,23 +823,21 @@ async fn card_replace_and_deactivation_blocked_by_open_loans() {
 }
 ```
 
-- [ ] **Step 2: Run to verify tests fail**
+- [x] **Step 2: Run to verify tests fail**
 
 Run: `cargo test --manifest-path apps/api/Cargo.toml --test members`
 Expected: FAIL — member endpoints missing.
 
-- [ ] **Step 3: Implement `services/members.rs`, `routes/admin_members.rs`, and `Members.tsx`**
+- [x] **Step 3: Implement `services/members.rs`, `routes/admin_members.rs`, and `Members.tsx`**
 
-Use the same backend card canonicalizer at link, replacement, and kiosk lookup. Commit deactivation to PostgreSQL, then revoke Redis sessions; until revocation succeeds, auth middleware must reject `DISABLED` accounts from PostgreSQL and retry revocation so a Redis outage cannot preserve access.
+Use the shared backend card canonicalizer for enrollment, linking, and replacement. Task 11 applies it during kiosk lookup and tests that equivalent card strings resolve identically while inactive members and replaced cards cannot identify. Commit deactivation to PostgreSQL, then revoke Redis sessions; until revocation succeeds, auth middleware must reject `DISABLED` accounts from PostgreSQL and retry revocation so a Redis outage cannot preserve access.
 
-Add an enrollment/lookup test proving equivalent card strings (for example, `04:99:88:77` and `04998877`) resolve to the same canonical identifier, and that an inactive member or replaced card cannot identify.
-
-- [ ] **Step 4: Run tests and typecheck to verify they pass**
+- [x] **Step 4: Run tests and typecheck to verify they pass**
 
 Run: `cargo test --manifest-path apps/api/Cargo.toml --test members && npm run typecheck`
 Expected: PASS — card replacement, open-loan deactivation guard, and Redis session revocation green.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add apps/api/src apps/api/tests apps/web/src

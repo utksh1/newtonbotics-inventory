@@ -56,7 +56,7 @@ pub async fn require_auth(
         return Err(unauthenticated());
     };
     if account_status == "DISABLED" {
-        let _ = redis.delete_user_session(&token_hash, user_id).await;
+        let _ = redis.revoke_all_user_sessions(user_id).await;
         return Err(AppError::new(
             StatusCode::FORBIDDEN,
             "FORBIDDEN",

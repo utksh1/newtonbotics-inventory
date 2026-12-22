@@ -18,6 +18,7 @@ use crate::{
     },
     error::AppError,
     mailer::EmailMessage,
+    services::members,
 };
 
 #[derive(Deserialize)]
@@ -118,7 +119,11 @@ async fn approve(
             "Approval mode must be create_new or link_existing",
         ));
     }
-    let card_identifier = normalize_card_identifier(body.card_identifier.as_deref())?;
+    let card_identifier = body
+        .card_identifier
+        .as_deref()
+        .map(members::normalize_card_identifier)
+        .transpose()?;
     let mut tx = state.pool.begin().await.map_err(db_error)?;
     let signup: Option<(String, Option<String>, Option<String>, String)> = sqlx::query_as(
         "SELECT email, pending_name, pending_student_id, account_status::text \
@@ -227,27 +232,11 @@ async fn approve(
     };
 
     let card_id = if let Some(identifier) = card_identifier.as_deref() {
-        let duplicate: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM cards WHERE identifier = $1 AND status = 'ACTIVE')",
+        Some(
+            members::link_card(&mut tx, member_id, identifier, actor.user_id)
+                .await?
+                .id,
         )
-        .bind(identifier)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db_error)?;
-        if duplicate {
-            return Err(state_conflict("Card identifier is already active"));
-        }
-        let id = Uuid::new_v4();
-        sqlx::query(
-            "INSERT INTO cards (id, member_id, identifier, status) VALUES ($1, $2, $3, 'ACTIVE')",
-        )
-        .bind(id)
-        .bind(member_id)
-        .bind(identifier)
-        .execute(&mut *tx)
-        .await
-        .map_err(db_or_conflict)?;
-        Some(id)
     } else {
         None
     };
@@ -380,21 +369,6 @@ async fn write_audit(
     .await
     .map_err(db_error)?;
     Ok(())
-}
-
-fn normalize_card_identifier(value: Option<&str>) -> Result<Option<String>, AppError> {
-    let Some(value) = value else { return Ok(None) };
-    let identifier = value.trim().to_uppercase();
-    if identifier.is_empty()
-        || identifier.len() > 128
-        || identifier.contains(':')
-        || identifier.chars().any(char::is_control)
-    {
-        return Err(validation(
-            "Card identifier must contain 1 to 128 valid characters",
-        ));
-    }
-    Ok(Some(identifier))
 }
 
 fn escape_html(value: &str) -> String {

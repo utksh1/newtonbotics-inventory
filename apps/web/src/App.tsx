@@ -12,6 +12,7 @@ import { AdminLayout } from './layouts/AdminLayout'
 import Overview from './pages/admin/Overview'
 import Inventory from './pages/admin/Inventory'
 import Settings from './pages/admin/Settings'
+import Members from './pages/admin/Members'
 
 function Home() {
   return (
@@ -61,7 +62,7 @@ export default function App() {
     <Route path="/admin" element={<AdminLayout />}>
       <Route index element={<Overview />} />
       <Route path="inventory" element={<Inventory />} />
-      <Route path="members" element={<AdminComingSoon title="Members" />} />
+      <Route path="members" element={<Members />} />
       <Route path="requests" element={<AdminComingSoon title="Requests" />} />
       <Route path="returns" element={<AdminComingSoon title="Returns" />} />
       <Route path="overdue" element={<AdminComingSoon title="Overdue" />} />
