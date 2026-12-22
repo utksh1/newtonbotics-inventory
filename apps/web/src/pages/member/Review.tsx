@@ -4,7 +4,7 @@ import { ApiError, apiFetch } from '../../api'
 import { useBasket, type BasketGroup, type BasketLine } from '../../context/BasketContext'
 import { clearKioskMember, getKioskMember } from '../kiosk/session'
 
-type CheckoutReceipt = { checkoutId: string; reference: string; dueAt: string; lines: Array<{ checkoutItemId: string; componentId: string; quantity: number }> }
+type ReviewReceipt = { kind: 'CHECKOUT' | 'REQUEST'; reference: string; dueAt?: string }
 
 const groups: Array<{ id: BasketGroup; title: string; restriction: 'kiosk' | 'anywhere'; description: string }> = [
   { id: 'open', title: 'Open checkout', restriction: 'kiosk', description: 'Open shelf returnable items can be checked out at the lab PC.' },
@@ -22,7 +22,7 @@ export default function Review() {
   const { lines: basketLines, groupLines, idempotencyKey, completeGroup, clear } = useBasket()
   const kioskMember = getKioskMember()
   const [submitting, setSubmitting] = useState(false)
-  const [receipt, setReceipt] = useState<CheckoutReceipt | null>(null)
+  const [receipt, setReceipt] = useState<ReviewReceipt | null>(null)
   const [error, setError] = useState('')
 
   async function submitOpenCheckout() {
@@ -31,7 +31,7 @@ export default function Review() {
     setSubmitting(true)
     setError('')
     try {
-      const result = await apiFetch<CheckoutReceipt>('/checkouts', {
+      const result = await apiFetch<{ reference: string; dueAt: string }>('/checkouts', {
         method: 'POST',
         body: JSON.stringify({
           lines: lines.map((line) => ({ componentId: line.id, quantity: line.quantity })),
@@ -39,7 +39,7 @@ export default function Review() {
         }),
       })
       completeGroup('open')
-      setReceipt(result)
+      setReceipt({ kind: 'CHECKOUT', reference: result.reference, dueAt: result.dueAt })
       if (!basketLines.some((line) => line.group !== 'open')) {
         clearKioskMember()
         clear()
@@ -53,14 +53,44 @@ export default function Review() {
     }
   }
 
+  async function submitLockedRequest() {
+    const lines = groupLines('locked')
+    if (!lines.length || submitting) return
+    setSubmitting(true)
+    setError('')
+    try {
+      const result = await apiFetch<{ reference: string }>('/requests', {
+        method: 'POST',
+        body: JSON.stringify({
+          lines: lines.map((line) => ({ componentId: line.id, quantity: line.quantity })),
+          idempotencyKey: idempotencyKey('locked'),
+        }),
+      })
+      completeGroup('locked')
+      setReceipt({ kind: 'REQUEST', reference: result.reference })
+      if (!basketLines.some((line) => line.group !== 'locked')) {
+        if (kioskMember) {
+          clearKioskMember()
+          void apiFetch('/kiosk/session/end', { method: 'POST', body: '{}' }).catch(() => undefined)
+        }
+        clear()
+      }
+    } catch (reason) {
+      if (reason instanceof ApiError) setError(`${reason.code}: ${reason.message}`)
+      else setError('The request result is uncertain. Retry with the same basket, or edit a quantity to start a new attempt.')
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
   if (receipt && basketLines.length === 0) {
-    return <main className="member-page"><section aria-live="polite" className="checkout-receipt-card"><div className="admin-eyebrow">CHECKOUT RECORDED</div><h1>Items checked out</h1><p>Show this receipt to the lab supervisor if you need help.</p><strong>{receipt.reference}</strong><span>Due {new Date(receipt.dueAt).toLocaleDateString()}</span><button className="admin-button primary" onClick={() => navigate('/kiosk', { replace: true })} type="button">Return to kiosk</button></section></main>
+    return <main className="member-page"><section aria-live="polite" className="checkout-receipt-card"><div className="admin-eyebrow">{receipt.kind === 'CHECKOUT' ? 'CHECKOUT RECORDED' : 'REQUEST SUBMITTED'}</div><h1>{receipt.kind === 'CHECKOUT' ? 'Items checked out' : 'Request sent for review'}</h1><p>{receipt.kind === 'CHECKOUT' ? 'Show this receipt to the lab supervisor if you need help.' : 'An inventory manager will review the request before any stock is handed over.'}</p><strong>{receipt.reference}</strong>{receipt.dueAt && <span>Due {new Date(receipt.dueAt).toLocaleDateString()}</span>}<button className="admin-button primary" onClick={() => navigate(receipt.kind === 'CHECKOUT' ? '/kiosk' : '/requests', { replace: true })} type="button">{receipt.kind === 'CHECKOUT' ? 'Return to kiosk' : 'View requests'}</button></section></main>
   }
   return (
     <main className="member-page">
       <header className="member-page-head"><div><div className="admin-eyebrow">BASKET REVIEW</div><h1>Review your items</h1><p>Each item is grouped by the action needed to get it from the lab.</p></div><Link className="admin-button" to="/browse">Back to browse</Link></header>
       {kioskMember && <p className="kiosk-review-status"><span aria-hidden="true" /> Lab session active for {kioskMember.name}</p>}
-      {receipt && <p className="admin-message" role="status">Checkout {receipt.reference} recorded. The remaining basket groups are still ready for review.</p>}
+      {receipt && <p className="admin-message" role="status">{receipt.kind === 'CHECKOUT' ? `Checkout ${receipt.reference} recorded.` : `Request ${receipt.reference} submitted.`} The remaining basket groups are still ready for review.</p>}
       {error && <p className="admin-message error" role="alert">{error}</p>}
       <section className="review-group-grid">{groups.map((group) => {
         const lines = groupLines(group.id)
@@ -69,9 +99,10 @@ export default function Review() {
           <div className="review-group-heading"><div><span className="admin-eyebrow">{group.restriction === 'kiosk' ? 'LAB PC ONLY' : 'AVAILABLE ANYWHERE'}</span><h2>{group.title}</h2></div><span className={blocked ? 'admin-pill warning' : 'admin-pill'}>{lines.length} {lines.length === 1 ? 'item' : 'items'}</span></div>
           <p className="admin-muted">{group.description}</p>
           {blocked && <div className="review-remote-notice">Open checkouts and consumable takes are disabled remotely. Continue on an authorized lab kiosk.</div>}
-          {lines.length ? <ul className="review-basket-list">{lines.map((line) => <ReviewLine disabled={submitting && group.id === 'open'} key={line.id} line={line} />)}</ul> : <p className="member-empty-state">No items in this group.</p>}
+          {lines.length ? <ul className="review-basket-list">{lines.map((line) => <ReviewLine disabled={submitting} key={line.id} line={line} />)}</ul> : <p className="member-empty-state">No items in this group.</p>}
           {group.id === 'open' && lines.length > 0 && kioskMember && <button className="admin-button primary" disabled={submitting} onClick={() => void submitOpenCheckout()} type="button">{submitting ? 'Submitting checkout…' : 'Submit open checkout'}</button>}
-          {group.id !== 'open' && lines.length > 0 && <p className="review-next-step">Submission for this group is coming in its next workflow step.</p>}
+          {group.id === 'locked' && lines.length > 0 && <button className="admin-button primary" disabled={submitting} onClick={() => void submitLockedRequest()} type="button">{submitting ? 'Submitting request…' : 'Submit locked request'}</button>}
+          {group.id === 'consumables' && lines.length > 0 && <p className="review-next-step">Consumable takes are recorded at an authorized lab PC.</p>}
         </article>
       })}</section>
     </main>

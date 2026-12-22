@@ -1229,7 +1229,7 @@ git commit -m "feat(returns): open partial returns, pending locked returns and a
   - `reject_request(tx, request_id, actor, reason)` -> `PENDING -> REJECTED`
   - Routes: `POST /api/requests`, `GET /api/me/requests`, `POST /api/requests/:id/cancel`, `GET /api/admin/requests`, `POST /api/admin/requests/:id/confirm`, `POST /api/admin/requests/:id/reject`.
 
-- [ ] **Step 1: Write the failing locked-request tests**
+- [x] **Step 1: Write the failing locked-request tests**
 
 ```rust
 // apps/api/tests/requests.rs
@@ -1280,21 +1280,21 @@ async fn remote_locked_request_does_not_reserve_stock_and_confirm_is_atomic_with
 }
 ```
 
-- [ ] **Step 2: Run to verify tests fail**
+- [x] **Step 2: Run to verify tests fail**
 
 Run: `cargo test --manifest-path apps/api/Cargo.toml --test requests`
 Expected: FAIL — requests service and routes missing.
 
-- [ ] **Step 3: Implement `services/requests.rs`, `routes/requests.rs`, `Requests.tsx`, `AdminRequests.tsx`, and wire Locked Request card in `Review.tsx`**
+- [x] **Step 3: Implement `services/requests.rs`, `routes/requests.rs`, `Requests.tsx`, `AdminRequests.tsx`, and wire Locked Request card in `Review.tsx`**
 
 Check `WHERE status = 'PENDING'` atomically when transitioning request status. Confirm is kiosk-device-gated; reject is available remotely. Lock request and items before sorted balances. Add a concurrent-confirm test: one request yields exactly one checkout and one movement set; an identical retry replays, while a second distinct-key attempt returns `409 STATE_CONFLICT`.
 
-- [ ] **Step 4: Run tests and typecheck to verify they pass**
+- [x] **Step 4: Run tests and typecheck to verify they pass**
 
 Run: `cargo test --manifest-path apps/api/Cargo.toml --test requests && npm run typecheck`
 Expected: PASS — remote request, stock preservation, atomic confirm, and overdue override verified.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add apps/api/src apps/api/tests apps/web/src

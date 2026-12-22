@@ -23,6 +23,8 @@ import Review from './pages/member/Review'
 import { KioskPrivacyBoundary } from './pages/kiosk/KioskPrivacyBoundary'
 import Returns from './pages/member/Returns'
 import AdminReturns from './pages/admin/AdminReturns'
+import Requests from './pages/member/Requests'
+import AdminRequests from './pages/admin/AdminRequests'
 
 function KioskHomeRoute() {
   const location = useLocation()
@@ -79,6 +81,7 @@ export default function App() {
     <Route path="/browse" element={<Browse />} />
     <Route path="/review" element={<Review />} />
     <Route path="/returns" element={<Returns />} />
+    <Route path="/requests" element={<Requests />} />
     <Route path="/kiosk" element={<KioskWelcome />} />
     <Route path="/kiosk/home" element={<KioskHomeRoute />} />
     <Route path="/onboarding" element={<Onboarding />} />
@@ -87,7 +90,7 @@ export default function App() {
       <Route index element={<Overview />} />
       <Route path="inventory" element={<Inventory />} />
       <Route path="members" element={<Members />} />
-      <Route path="requests" element={<AdminComingSoon title="Requests" />} />
+      <Route path="requests" element={<AdminRequests />} />
       <Route path="returns" element={<AdminReturns />} />
       <Route path="overdue" element={<AdminComingSoon title="Overdue" />} />
       <Route path="reports" element={<AdminComingSoon title="Reports" />} />

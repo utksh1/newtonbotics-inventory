@@ -73,6 +73,7 @@ pub fn build_router(state: AppState) -> Router {
         .merge(routes::catalog::router())
         .merge(routes::checkouts::router())
         .merge(routes::returns::router())
+        .merge(routes::requests::router())
         .merge(routes::admin_members::router())
         .merge(routes::admin_inventory::router())
         .merge(routes::media_exports::router())
@@ -108,6 +109,9 @@ async fn kiosk_response_headers(
         "/api/checkouts" | "/api/consumption" | "/api/returns" | "/api/returns/locked"
     ) || (path.starts_with("/api/admin/requests/")
         && path.ends_with("/confirm"))
+        || path.starts_with("/api/requests")
+        || path.starts_with("/api/me/requests")
+        || path.starts_with("/api/admin/requests")
         || path.starts_with("/api/admin/returns/");
     let kiosk_token = crate::auth::kiosk::cookie_token(request.headers(), "nb_kiosk");
     let device_token = crate::auth::kiosk::cookie_token(request.headers(), "nb_kiosk_device");
