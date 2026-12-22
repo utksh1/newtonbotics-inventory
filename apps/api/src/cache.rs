@@ -13,6 +13,7 @@ pub struct RedisStore {
 #[derive(Clone, Debug, Serialize, serde::Deserialize, PartialEq, Eq)]
 pub struct KioskSessionData {
     pub member_id: Uuid,
+    pub device_id: Uuid,
 }
 
 #[derive(Debug, Error)]

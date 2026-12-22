@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react'
-import { NavLink, Outlet } from 'react-router-dom'
+import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { LogoMark } from '../components/LogoMark'
 import { ThemeToggle } from '../components/ThemeToggle'
+import { apiFetch } from '../api'
 
 const links = [
   { label: 'Overview', to: '/admin', end: true },
@@ -17,6 +18,17 @@ const links = [
 ]
 
 export function AdminLayout({ children }: { children?: ReactNode }) {
+  const navigate = useNavigate()
+
+  async function returnToKiosk() {
+    try {
+      await apiFetch('/auth/logout', { method: 'POST', body: '{}' })
+      navigate('/kiosk', { replace: true })
+    } catch {
+      window.alert('Your admin session could not be cleared. Check the connection, then try again.')
+    }
+  }
+
   return (
     <div className="admin-shell">
       <a className="admin-skip-link" href="#admin-main">Skip to main content</a>
@@ -43,7 +55,7 @@ export function AdminLayout({ children }: { children?: ReactNode }) {
       <div className="admin-main-column">
         <header className="admin-topbar">
           <span className="admin-topbar-label">LAB OPERATIONS</span>
-          <span className="admin-live"><span aria-hidden="true" /> Inventory system</span>
+          <div className="admin-topbar-actions"><span className="admin-live"><span aria-hidden="true" /> Inventory system</span><button className="admin-button compact-admin-button" onClick={() => void returnToKiosk()} type="button">Return to Kiosk</button></div>
         </header>
         <main id="admin-main" className="admin-main">
           {children ?? <Outlet />}

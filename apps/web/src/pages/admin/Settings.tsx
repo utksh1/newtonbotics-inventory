@@ -3,10 +3,12 @@ import { apiFetch } from '../../api'
 
 type SettingsData = { defaultLoanDays: number; kioskTimeoutSeconds: number }
 type AdminUser = { id: string; email: string; name: string; role: 'ADMIN' | 'USER'; accountStatus: string; createdAt: string }
+type KioskDevice = { id: string; label: string; createdAt: string; lastSeenAt: string | null; revokedAt: string | null; active: boolean }
 
 export default function Settings() {
   const [settings, setSettings] = useState<SettingsData | null>(null)
   const [users, setUsers] = useState<AdminUser[]>([])
+  const [devices, setDevices] = useState<KioskDevice[]>([])
   const [defaultLoanDays, setDefaultLoanDays] = useState('14')
   const [kioskTimeoutSeconds, setKioskTimeoutSeconds] = useState('120')
   const [email, setEmail] = useState('')
@@ -14,22 +16,47 @@ export default function Settings() {
   const [role, setRole] = useState<'ADMIN' | 'USER'>('USER')
   const [roleDrafts, setRoleDrafts] = useState<Record<string, 'ADMIN' | 'USER'>>({})
   const [testEmail, setTestEmail] = useState('')
+  const [deviceLabel, setDeviceLabel] = useState('Lab PC')
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
 
   async function load() {
     try {
-      const [current, accountList] = await Promise.all([
+      const [current, accountList, deviceList] = await Promise.all([
         apiFetch<SettingsData>('/admin/settings'),
         apiFetch<{ users: AdminUser[] }>('/admin/users'),
+        apiFetch<{ devices: KioskDevice[] }>('/admin/kiosk-devices'),
       ])
       setSettings(current)
       setDefaultLoanDays(String(current.defaultLoanDays))
       setKioskTimeoutSeconds(String(current.kioskTimeoutSeconds))
       setUsers(accountList.users)
+      setDevices(deviceList.devices)
       setError('')
     } catch {
       setError('Settings could not be loaded. Check your admin session and try again.')
+    }
+  }
+
+  async function authorizeDevice(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    try {
+      await apiFetch('/admin/kiosk-devices', { method: 'POST', body: JSON.stringify({ label: deviceLabel }) })
+      setMessage(`This browser is now authorized as ${deviceLabel.trim()}.`)
+      await load()
+    } catch {
+      setError('This browser could not be authorized. Check the device label and admin session.')
+    }
+  }
+
+  async function revokeDevice(device: KioskDevice) {
+    if (!window.confirm(`Revoke ${device.label}? It will no longer work as a lab kiosk.`)) return
+    try {
+      await apiFetch(`/admin/kiosk-devices/${device.id}`, { method: 'DELETE' })
+      setMessage(`${device.label} was revoked.`)
+      await load()
+    } catch {
+      setError(`Could not revoke ${device.label}.`)
     }
   }
 
@@ -105,6 +132,11 @@ export default function Settings() {
       <header className="admin-page-head"><div><div className="admin-eyebrow">WORKSPACE CONTROL</div><h1>Settings</h1><p>Manage borrowing defaults, authorized users, and email delivery.</p></div></header>
       {message && <div className="admin-message" role="status">{message}</div>}
       {error && <div className="admin-message error" role="alert">{error}</div>}
+      <section className="admin-card admin-kiosk-settings">
+        <div className="admin-section-heading"><div><h2>Authorized lab kiosk browsers</h2><p className="admin-muted">Authorize this browser from the lab PC, then revoke devices that should no longer allow physical custody.</p></div></div>
+        <form className="admin-form admin-inline-form" onSubmit={authorizeDevice}><label>Device label<input maxLength={120} required value={deviceLabel} onChange={(event) => setDeviceLabel(event.target.value)} /></label><button className="admin-button primary" type="submit">Authorize this browser</button></form>
+        {devices.length === 0 ? <p className="admin-muted admin-device-empty">No kiosk browsers have been authorized.</p> : <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Device</th><th>Last seen</th><th>Status</th><th>Action</th></tr></thead><tbody>{devices.map((device) => <tr key={device.id}><td><strong>{device.label}</strong><span className="admin-cell-subtitle">Authorized {new Date(device.createdAt).toLocaleDateString()}</span></td><td>{device.lastSeenAt ? new Date(device.lastSeenAt).toLocaleString() : 'Not used yet'}</td><td><span className={device.active ? 'admin-pill' : 'admin-pill warning'}>{device.active ? 'ACTIVE' : 'REVOKED'}</span></td><td>{device.active && <button className="admin-button compact-admin-button danger" onClick={() => void revokeDevice(device)} type="button">Revoke</button>}</td></tr>)}</tbody></table></div>}
+      </section>
       <section className="admin-grid two">
         <div className="admin-card">
           <h2>Lab defaults</h2>

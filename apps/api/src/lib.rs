@@ -7,7 +7,14 @@ pub mod mailer;
 pub mod routes;
 pub mod services;
 
-use axum::{Json, Router, extract::State, middleware, routing::get};
+use axum::{
+    Json, Router,
+    extract::{Request, State},
+    http::{HeaderValue, header},
+    middleware,
+    response::Response,
+    routing::get,
+};
 use serde::Serialize;
 use sqlx::PgPool;
 use std::{sync::Arc, time::Duration};
@@ -53,24 +60,102 @@ async fn health(State(state): State<AppState>) -> Result<Json<HealthResponse>, e
 }
 
 pub fn build_router(state: AppState) -> Router {
+    let include_simulate_tap = state.config.app_env != "production";
+    let kiosk_response_state = state.clone();
     let api = Router::new()
         .route("/api/health", get(health))
         .merge(routes::auth::router())
         .merge(routes::onboarding::router())
         .merge(routes::admin_signups::router())
         .merge(routes::admin_dashboard::router())
+        .merge(routes::admin_kiosk::router())
+        .merge(routes::kiosk::router(include_simulate_tap))
         .merge(routes::admin_members::router())
         .merge(routes::admin_inventory::router())
         .merge(routes::media_exports::router())
-        .with_state(state)
-        .layer(middleware::from_fn(auth::csrf::csrf_guard))
-        .layer(TraceLayer::new_for_http());
+        .with_state(state);
     let dist = std::path::Path::new("apps/web/dist");
-    if dist.join("index.html").is_file() {
+    let api = if dist.join("index.html").is_file() {
         api.fallback_service(
             ServeDir::new(dist).not_found_service(ServeFile::new(dist.join("index.html"))),
         )
     } else {
         api
+    };
+    api.layer(middleware::from_fn(auth::csrf::csrf_guard))
+        .layer(middleware::from_fn_with_state(
+            kiosk_response_state,
+            kiosk_response_headers,
+        ))
+        .layer(TraceLayer::new_for_http())
+}
+
+async fn kiosk_response_headers(
+    State(state): State<AppState>,
+    request: Request,
+    next: middleware::Next,
+) -> Response {
+    let path = request.uri().path();
+    let is_kiosk_path = path == "/kiosk"
+        || path.starts_with("/kiosk/")
+        || path == "/api/kiosk"
+        || path.starts_with("/api/kiosk/");
+    let is_custody_action = matches!(
+        path,
+        "/api/checkouts" | "/api/consumption" | "/api/returns" | "/api/returns/locked"
+    ) || (path.starts_with("/api/admin/requests/")
+        && path.ends_with("/confirm"))
+        || (path.starts_with("/api/admin/returns/") && path.ends_with("/accept"));
+    let kiosk_token = crate::auth::kiosk::cookie_token(request.headers(), "nb_kiosk");
+    let device_token = crate::auth::kiosk::cookie_token(request.headers(), "nb_kiosk_device");
+    let mut response = next.run(request).await;
+    if is_kiosk_path {
+        response
+            .headers_mut()
+            .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     }
+    if is_custody_action {
+        if let (Some(kiosk_token), Some(device_token)) = (kiosk_token, device_token) {
+            let device_hash = crate::auth::tokens::hash_token(&device_token);
+            let kiosk_hash = crate::auth::tokens::hash_token(&kiosk_token);
+            let device_id: Option<uuid::Uuid> = sqlx::query_scalar(
+                "SELECT id FROM kiosk_devices WHERE token_hash = $1 AND revoked_at IS NULL",
+            )
+            .bind(device_hash)
+            .fetch_optional(&state.pool)
+            .await
+            .ok()
+            .flatten();
+            let session = state
+                .redis
+                .get_kiosk_session(&kiosk_hash)
+                .await
+                .ok()
+                .flatten();
+            if let (Some(device_id), Some(session)) = (device_id, session) {
+                if session.device_id == device_id {
+                    if let Ok(ttl) = crate::auth::kiosk::kiosk_timeout(&state.pool).await {
+                        if state
+                            .redis
+                            .put_kiosk_session(&kiosk_hash, session, ttl)
+                            .await
+                            .is_ok()
+                        {
+                            let secure = if state.config.app_env == "production" {
+                                "; Secure"
+                            } else {
+                                ""
+                            };
+                            if let Ok(cookie) = HeaderValue::from_str(&format!(
+                                "nb_kiosk={kiosk_token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={ttl}{secure}"
+                            )) {
+                                response.headers_mut().append(header::SET_COOKIE, cookie);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    response
 }

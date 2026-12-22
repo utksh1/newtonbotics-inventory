@@ -81,6 +81,10 @@ pub struct TestResponse {
 }
 
 pub async fn spawn_test_app() -> TestApp {
+    spawn_test_app_with_env("test").await
+}
+
+pub async fn spawn_test_app_with_env(app_env: &str) -> TestApp {
     let database_url = std::env::var("DATABASE_URL")
         .unwrap_or_else(|_| "postgres://newton:newton@127.0.0.1:5432/newtonbotics".into());
     let redis_url = std::env::var("REDIS_URL").unwrap_or_else(|_| "redis://127.0.0.1:6379".into());
@@ -122,7 +126,7 @@ pub async fn spawn_test_app() -> TestApp {
             redis_url: redis_url.clone(),
             session_secret: "test-only-session-secret-not-used".into(),
             app_base_url: "http://localhost:5173".into(),
-            app_env: "test".into(),
+            app_env: app_env.into(),
             port: 0,
             google_client_id: String::new(),
             google_client_secret: String::new(),

@@ -57,7 +57,10 @@ async fn kiosk_and_single_use_ephemeral_keys_are_revocable_and_isolated() {
     let app = common::spawn_test_app().await;
     let member_id = Uuid::new_v4();
     let (_, hash) = generate_opaque_token();
-    let kiosk = newtonbotics_api::cache::KioskSessionData { member_id };
+    let kiosk = newtonbotics_api::cache::KioskSessionData {
+        member_id,
+        device_id: uuid::Uuid::new_v4(),
+    };
     app.redis
         .put_kiosk_session(&hash, kiosk.clone(), 600)
         .await

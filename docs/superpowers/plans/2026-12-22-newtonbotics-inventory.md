@@ -863,7 +863,7 @@ git commit -m "feat(members): enrollment, card replacement, pending signup UI an
     - `POST /api/kiosk/simulate-tap` -> registered **only** when `config.app_env != "production"`
   - Web: `KioskWelcome.tsx` (revokes `nb_session` on mount if present, card-tap listener + manual student-ID fallback + dev-only simulate button), `KioskHome.tsx` (configurable inactivity timer calling `/api/kiosk/session/end` and clearing rendered member state), "Return to Kiosk" button in `AdminLayout` calling `/api/auth/logout` before navigating to `/kiosk`. Kiosk routes and JSON responses use `Cache-Control: no-store`; member data stays in memory and cannot reappear on browser back/forward. Successful action, cancellation, or explicit completion clears member data and ends the kiosk session.
 
-- [ ] **Step 1: Write failing tests (including Review Focus #2 lingering `nb_session` + frontend timeout)**
+- [x] **Step 1: Write failing tests (including Review Focus #2 lingering `nb_session` + frontend timeout)**
 
 ```rust
 // apps/api/tests/kiosk.rs
@@ -920,21 +920,21 @@ it("clears member details and calls session/end after 120s inactivity", async ()
 });
 ```
 
-- [ ] **Step 2: Run to verify tests fail**
+- [x] **Step 2: Run to verify tests fail**
 
 Run: `cargo test --manifest-path apps/api/Cargo.toml --test kiosk && npm test --workspace apps/web`
 Expected: FAIL — kiosk routes and pages missing.
 
-- [ ] **Step 3: Implement `auth/kiosk.rs`, `routes/kiosk.rs`, `routes/admin_kiosk.rs`, `KioskWelcome.tsx`, `KioskHome.tsx`, and `Settings.tsx` device manager**
+- [x] **Step 3: Implement `auth/kiosk.rs`, `routes/kiosk.rs`, `routes/admin_kiosk.rs`, `KioskWelcome.tsx`, `KioskHome.tsx`, and `Settings.tsx` device manager**
 
 Check `config.app_env != "production"` when mounting `/api/kiosk/simulate-tap` in Rust and `import.meta.env.DEV` in React.
 
-- [ ] **Step 4: Run tests and verify production build excludes `simulate-tap`**
+- [x] **Step 4: Run tests and verify production build excludes `simulate-tap`**
 
 Run: `cargo test --manifest-path apps/api/Cargo.toml --test kiosk && npm test --workspace apps/web && npm run build --workspace apps/web && ! grep -ri "simulate-tap" apps/web/dist`
 Expected: PASS — session isolation, device revocation, 120 s timeout reset, and zero dev-tap strings in `apps/web/dist`.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add apps/api/src apps/api/tests apps/web/src apps/web/tests

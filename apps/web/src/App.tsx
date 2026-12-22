@@ -1,4 +1,4 @@
-import { Link, Route, Routes } from 'react-router-dom'
+import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import Login from './pages/auth/Login'
 import Register from './pages/auth/Register'
 import VerifyEmail from './pages/auth/VerifyEmail'
@@ -13,6 +13,17 @@ import Overview from './pages/admin/Overview'
 import Inventory from './pages/admin/Inventory'
 import Settings from './pages/admin/Settings'
 import Members from './pages/admin/Members'
+import KioskWelcome from './pages/kiosk/KioskWelcome'
+import { KioskHome } from './pages/kiosk/KioskHome'
+import { getKioskMember } from './pages/kiosk/session'
+
+function KioskHomeRoute() {
+  const location = useLocation()
+  const state = location.state as { timeoutSeconds?: number } | null
+  const member = getKioskMember()
+  if (!member) return <Navigate replace to="/kiosk" />
+  return <KioskHome initialMember={member} timeoutSeconds={state?.timeoutSeconds ?? 120} />
+}
 
 function Home() {
   return (
@@ -57,6 +68,8 @@ export default function App() {
     <Route path="/auth/reset-password" element={<ResetPassword />} />
     <Route path="/auth/invite" element={<InviteAccept />} />
     <Route path="/profile" element={<Profile />} />
+    <Route path="/kiosk" element={<KioskWelcome />} />
+    <Route path="/kiosk/home" element={<KioskHomeRoute />} />
     <Route path="/onboarding" element={<Onboarding />} />
     <Route path="/pending" element={<PendingApproval />} />
     <Route path="/admin" element={<AdminLayout />}>
