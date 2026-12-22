@@ -9,6 +9,7 @@ export default defineConfig({
   testDir: '.',
   testMatch: /.*\.spec\.ts/,
   fullyParallel: false,
+  workers: 2,
   timeout: 30_000,
   expect: { timeout: 8_000 },
   reporter: 'list',
@@ -24,7 +25,9 @@ export default defineConfig({
     cwd: root,
     url: `${baseURL}/api/health`,
     timeout: 180_000,
-    reuseExistingServer: !process.env.CI,
+    // A previously running server can keep an older index.html while Vite has
+    // replaced its content-hashed route chunks. Always test against this build.
+    reuseExistingServer: false,
     env: {
       ...process.env,
       DATABASE_URL: process.env.E2E_DATABASE_URL ?? 'postgres://newton:newton@127.0.0.1:5432/newtonbotics',

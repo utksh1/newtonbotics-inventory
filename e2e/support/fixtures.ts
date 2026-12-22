@@ -91,6 +91,10 @@ export async function seedInvitation(role: 'ADMIN' | 'USER', expiresInMinutes = 
   return { id, email, token }
 }
 
+export async function linkAccountToMember(userId: string, memberId: string) {
+  await pool.query('UPDATE user_accounts SET member_id = $2 WHERE id = $1', [userId, memberId])
+}
+
 export async function seedEmailVerificationAccount() {
   const id = randomUUID()
   const email = `e2e-verify-${id}@example.test`
@@ -244,6 +248,8 @@ export async function cleanupFixture(options: {
   const client = await pool.connect()
   try {
     await client.query('BEGIN')
+    // stock_movements and audit_logs are append-only; fixture teardown opts in for this transaction only.
+    await client.query("SET LOCAL nb.journal_maintenance = 'on'")
     if (checkoutItemId) {
       await client.query('DELETE FROM return_entries WHERE checkout_item_id = $1', [checkoutItemId])
       await client.query('DELETE FROM issue_reports WHERE checkout_item_id = $1', [checkoutItemId])
@@ -330,4 +336,33 @@ export async function userStatus(userId: string) {
 
 export async function deleteAccountByEmail(email: string) {
   await pool.query('DELETE FROM user_accounts WHERE email = $1', [email])
+}
+
+/**
+ * Registration emails carry a raw token that only the mailbox sees. This issues a second link
+ * for the same account with a known raw token and the password hash bound to the real one, so a
+ * test can follow the link a registered user would click.
+ */
+export async function issueBoundVerificationLink(email: string) {
+  const bound = await pool.query<{ user_id: string; password_hash: string }>(
+    "SELECT user_id, password_hash FROM auth_tokens WHERE email = $1 AND purpose = 'EMAIL_VERIFY' AND password_hash IS NOT NULL ORDER BY created_at DESC LIMIT 1",
+    [email],
+  )
+  const row = bound.rows[0]
+  if (!row) throw new Error(`No password-bound verification token exists for ${email}`)
+  const token = randomBytes(32).toString('hex')
+  const tokenHash = createHash('sha256').update(token).digest('hex')
+  await pool.query(
+    "INSERT INTO auth_tokens (id, purpose, email, user_id, token_hash, expires_at, password_hash) VALUES ($1, 'EMAIL_VERIFY', $2, $3, $4, now() + interval '15 minutes', $5)",
+    [randomUUID(), email, row.user_id, tokenHash, row.password_hash],
+  )
+  return { token, userId: row.user_id }
+}
+
+export async function accountSnapshot(email: string) {
+  const result = await pool.query<{ account_status: string; email_verified: boolean; has_password: boolean }>(
+    'SELECT account_status, email_verified, password_hash IS NOT NULL AS has_password FROM user_accounts WHERE email = $1',
+    [email],
+  )
+  return result.rows[0]
 }

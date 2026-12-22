@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import AxeBuilder from '@axe-core/playwright'
 import {
   authorizeKiosk,
   cleanupFixture,
@@ -7,6 +8,7 @@ import {
   installSession,
   seedKioskCatalog,
   seedMember,
+  seedOverdueCheckout,
 } from './support/fixtures'
 
 test('authorized kiosk identifies by student ID, revokes the admin session, and clears member details', async ({ page }) => {
@@ -73,6 +75,33 @@ test('authorized kiosk identifies by student ID, revokes the admin session, and 
     await expect.poll(async () => (await componentBalance(catalog.consumableComponentId))?.available).toBe(3)
     await page.goBack()
     await expect(page.getByText('E2E Kiosk Member')).toHaveCount(0)
+  } finally {
+    await cleanupFixture({ admin, memberId: member.memberId, categoryId: catalog.categoryId, componentIds: [catalog.openComponentId, catalog.consumableComponentId, catalog.lockedComponentId], kioskDeviceId: device?.id })
+  }
+})
+
+test('kiosk home lists outstanding rentals and flags overdue items', async ({ page }) => {
+  const admin = await createSession('ADMIN')
+  const member = await seedMember('E2E Kiosk Overdue Member')
+  const catalog = await seedKioskCatalog()
+  let device: Awaited<ReturnType<typeof authorizeKiosk>> | undefined
+
+  try {
+    await seedOverdueCheckout(member.memberId, catalog.openComponentId)
+    device = await authorizeKiosk(admin)
+    await installSession(page, admin)
+    await page.context().addCookies([{ name: 'nb_kiosk_device', value: device.token, url: process.env.E2E_BASE_URL ?? 'http://localhost:3110', httpOnly: true, sameSite: 'Strict' }])
+    await page.goto('/kiosk')
+    await page.getByLabel('Or enter your student ID').fill(member.studentId)
+    await page.getByRole('button', { name: 'Continue' }).click()
+
+    await expect(page.getByRole('heading', { name: 'Current rentals' })).toBeVisible()
+    await expect(page.getByRole('status')).toContainText('Overdue items need attention')
+    const loan = page.locator('.kiosk-loan-list li').filter({ hasText: catalog.openComponentName })
+    await expect(loan).toContainText('OVERDUE')
+    await expect(loan).toContainText('1 pieces')
+    const accessibility = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
+    expect(accessibility.violations).toEqual([])
   } finally {
     await cleanupFixture({ admin, memberId: member.memberId, categoryId: catalog.categoryId, componentIds: [catalog.openComponentId, catalog.consumableComponentId, catalog.lockedComponentId], kioskDeviceId: device?.id })
   }

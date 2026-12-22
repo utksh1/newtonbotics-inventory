@@ -6,6 +6,7 @@ import {
   authorizeKiosk,
   seedEmailVerificationAccount,
   installSession,
+  linkAccountToMember,
   seedInvitation,
   seedKioskCatalog,
   seedMember,
@@ -93,6 +94,8 @@ test('signup shows verification status, then onboarding can be reviewed and appr
 test('invited ADMIN and USER accounts activate once, while expired and replayed links fail', async ({ page }) => {
   const adminInvite = await seedInvitation('ADMIN')
   const userInvite = await seedInvitation('USER')
+  const linkedMember = await seedMember('E2E Invited User')
+  await linkAccountToMember(userInvite.id, linkedMember.memberId)
   const expiredInvite = await seedInvitation('USER', -1)
   try {
     await page.goto(`/auth/invite?token=${adminInvite.token}`)
@@ -101,6 +104,13 @@ test('invited ADMIN and USER accounts activate once, while expired and replayed 
     await page.getByRole('button', { name: 'Activate account' }).click()
     await expect(page).toHaveURL(/\/admin\/?$/)
     await expect.poll(async () => (await userStatus(adminInvite.id))?.account_status).toBe('ACTIVE')
+
+    await page.context().clearCookies()
+    await page.goto('/login')
+    await page.getByLabel('Email address').fill(adminInvite.email)
+    await page.getByLabel('Password').fill('E2e-Admin-Password-2026!')
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+    await expect(page).toHaveURL(/\/admin\/?$/)
 
     await page.goto(`/auth/invite?token=${adminInvite.token}`)
     await page.getByLabel('Password', { exact: true }).fill('E2e-Admin-Password-2026!')
@@ -113,8 +123,17 @@ test('invited ADMIN and USER accounts activate once, while expired and replayed 
     await page.getByLabel('Password', { exact: true }).fill('E2e-User-Password-2026!')
     await page.getByLabel('Confirm password').fill('E2e-User-Password-2026!')
     await page.getByRole('button', { name: 'Activate account' }).click()
-    await expect(page).toHaveURL(/\/profile\/?$/)
+    await expect(page).toHaveURL(/\/my\/?$/)
+    await expect(page.getByRole('heading', { name: 'Your lab activity' })).toBeVisible()
     await expect.poll(async () => (await userStatus(userInvite.id))?.account_status).toBe('ACTIVE')
+
+    await page.context().clearCookies()
+    await page.goto('/login')
+    await page.getByLabel('Email address').fill(userInvite.email)
+    await page.getByLabel('Password').fill('E2e-User-Password-2026!')
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+    await expect(page).toHaveURL(/\/my\/?$/)
+    await expect(page.getByRole('heading', { name: 'Your lab activity' })).toBeVisible()
 
     await page.context().clearCookies()
     await page.goto(`/auth/invite?token=${expiredInvite.token}`)
@@ -127,7 +146,14 @@ test('invited ADMIN and USER accounts activate once, while expired and replayed 
     await cleanupAccount(adminInvite)
     await cleanupAccount(userInvite)
     await cleanupAccount(expiredInvite)
+    await cleanupFixture({ memberId: linkedMember.memberId })
   }
+})
+
+test('Google OAuth failures return to the sign-in page with a readable message', async ({ page }) => {
+  await page.goto('/api/auth/google/callback?error=access_denied')
+  await expect(page).toHaveURL(/\/login\?oauthError=OAUTH_DENIED$/)
+  await expect(page.getByRole('alert')).toContainText('Google sign-in was cancelled')
 })
 
 test('remote member can view the portal while physical checkout stays kiosk-only', async ({ page }) => {

@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises'
+import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
 import {
   cleanupFixture,
@@ -42,8 +43,10 @@ test('admin writes off an overdue item, reconciles it, and exports filtered reco
     const root = page.locator('html')
     await expect(root).toHaveAttribute('data-theme', /light|dark/)
     const themeBefore = await root.getAttribute('data-theme')
-    await page.getByRole('button', { name: /Toggle theme/ }).click()
+    const themeButton = page.getByRole('button', { name: themeBefore === 'dark' ? 'Light mode' : 'Dark mode' })
+    await themeButton.click()
     await expect(root).toHaveAttribute('data-theme', themeBefore === 'dark' ? 'light' : 'dark')
+    await expect(page.getByRole('button', { name: themeBefore === 'dark' ? 'Dark mode' : 'Light mode' })).toBeVisible()
     await page.keyboard.press('Tab')
     await expect(page.locator(':focus')).toBeVisible()
   } finally {
@@ -59,6 +62,29 @@ test('admin uploads a component photo and removes it', async ({ page }) => {
     await page.goto('/admin/inventory')
     const componentRow = page.getByRole('row').filter({ hasText: catalog.openComponentName })
     await expect(componentRow).toBeVisible()
+
+    const stockAdjustment = componentRow.locator('.stock-adjust-details form')
+    await componentRow.getByText('Reclassify or correct count').click()
+    await stockAdjustment.getByLabel('Move from').selectOption('available')
+    await stockAdjustment.getByLabel('Move to').selectOption('damaged')
+    await stockAdjustment.getByLabel('Quantity').fill('1')
+    await stockAdjustment.getByLabel('Reason').fill('Move one damaged servo into the damaged bucket')
+    await stockAdjustment.getByRole('button', { name: 'Reclassify stock' }).click()
+    await expect(page.getByRole('status')).toContainText(`Stock reclassified for ${catalog.openComponentName}`)
+    await expect(componentRow.getByRole('cell').nth(2)).toContainText('4 pieces')
+    await expect(componentRow.getByRole('cell').nth(4)).toHaveText('1')
+
+    await stockAdjustment.getByLabel('Adjustment type').selectOption('COUNT_CORRECTION')
+    await stockAdjustment.getByRole('combobox').nth(1).selectOption('damaged')
+    await stockAdjustment.getByLabel('Signed change').fill('1')
+    await stockAdjustment.getByLabel('Reason').fill('Physical count found one more damaged servo')
+    const accessibility = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
+    expect(accessibility.violations).toEqual([])
+    await stockAdjustment.getByRole('button', { name: 'Save count correction' }).click()
+    await expect(page.getByRole('status')).toContainText(`Stock count corrected for ${catalog.openComponentName}`)
+    await expect(componentRow.getByRole('cell').nth(4)).toHaveText('2')
+    await expect(componentRow.getByRole('cell').nth(5)).toHaveText('6')
+
     const png = await readFile(new URL('../apps/api/tests/fixtures/one-pixel.png', import.meta.url))
     await componentRow.getByLabel(`Photo for ${catalog.openComponentName}`).setInputFiles({
       name: 'one-pixel.png',
