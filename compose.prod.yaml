@@ -1,33 +1,9 @@
-# Production stack: Caddy (HTTPS) -> api -> postgres + redis.
-# Only Caddy publishes ports. Postgres and Redis live on an internal network.
-#
-#   cp .env.production.example .env   # then fill in the values
-#   docker compose -f compose.prod.yaml up -d --build
-#
-# See docs/operations/docker.md.
-
+# Production all-in-one stack: Caddy, API/frontend, PostgreSQL and Redis share
+# one container. Postgres and Redis bind only to its loopback interface.
 name: newtonbotics
 
 services:
-  caddy:
-    image: caddy:2-alpine
-    restart: unless-stopped
-    environment:
-      DOMAIN: ${DOMAIN:?set DOMAIN in .env}
-    ports:
-      - "${HTTP_PORT:-80}:80"
-      - "${HTTPS_PORT:-443}:443"
-      - "${HTTPS_PORT:-443}:443/udp"
-    volumes:
-      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy_data:/data
-      - caddy_config:/config
-    depends_on:
-      api:
-        condition: service_healthy
-    networks: [edge]
-
-  api:
+  app:
     build:
       context: .
       dockerfile: Dockerfile
@@ -37,10 +13,17 @@ services:
       APP_ENV: production
       APP_BASE_URL: https://${DOMAIN:?set DOMAIN in .env}
       PORT: "3000"
-      # The API is reachable only through Caddy, which sets X-Forwarded-For.
       TRUST_PROXY_HEADERS: "true"
-      DATABASE_URL: postgres://newton:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/newtonbotics
-      REDIS_URL: redis://redis:6379
+      DATABASE_URL: postgres://newton:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@127.0.0.1:5432/newtonbotics
+      REDIS_URL: redis://127.0.0.1:6379
+      POSTGRES_USER: newton
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: newtonbotics
+      POSTGRES_LISTEN_ADDRESSES: 127.0.0.1
+      REDIS_BIND: 127.0.0.1
+      REDIS_PROTECTED_MODE: "yes"
+      REDIS_DIR: /var/lib/redis
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       SMTP_HOST: ${SMTP_HOST:-smtp.gmail.com}
@@ -48,48 +31,21 @@ services:
       SMTP_USER: ${SMTP_USER:?set SMTP_USER in .env}
       SMTP_PASS: ${SMTP_PASS:?set SMTP_PASS in .env}
       SMTP_FROM: ${SMTP_FROM:?set SMTP_FROM in .env}
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    networks: [edge, data]
-
-  postgres:
-    image: postgres:16
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: newton
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
-      POSTGRES_DB: newtonbotics
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+      - "${HTTPS_PORT:-443}:443/udp"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+      - redis_data:/var/lib/redis
+      - caddy_data:/data
+      - caddy_config:/config
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U newton -d newtonbotics"]
-      interval: 5s
-      timeout: 3s
-      retries: 12
-    networks: [data]
-
-  redis:
-    image: redis:7-alpine
-    restart: unless-stopped
-    # Append-only file keeps sessions across restarts; a lost Redis only signs everyone out.
-    command: ["redis-server", "--appendonly", "yes"]
-    volumes:
-      - redis_data:/data
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 3s
-      retries: 12
-    networks: [data]
-
-networks:
-  edge:
-  # No outbound route: postgres and redis cannot reach the internet or be reached from it.
-  data:
-    internal: true
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/api/health"]
+      interval: 15s
+      timeout: 5s
+      start_period: 30s
+      retries: 5
 
 volumes:
   postgres_data:

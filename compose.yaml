@@ -1,30 +1,46 @@
+# Local all-in-one stack. The API serves the built frontend from :3000; the
+# database and Redis are also exposed for local tooling such as cargo tests.
 services:
-  postgres:
-    image: postgres:16
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: newtonbotics:latest
+    restart: unless-stopped
     environment:
+      APP_ENV: development
+      APP_BASE_URL: http://127.0.0.1:3000
+      PORT: "3000"
+      TRUST_PROXY_HEADERS: "false"
+      DATABASE_URL: postgres://newton:newton@127.0.0.1:5432/newtonbotics
+      REDIS_URL: redis://127.0.0.1:6379
       POSTGRES_USER: newton
       POSTGRES_PASSWORD: newton
       POSTGRES_DB: newtonbotics
+      POSTGRES_LISTEN_ADDRESSES: 0.0.0.0
+      REDIS_BIND: 0.0.0.0
+      REDIS_PROTECTED_MODE: "no"
+      REDIS_DIR: /data
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      SMTP_HOST: ${SMTP_HOST:-smtp.gmail.com}
+      SMTP_PORT: ${SMTP_PORT:-465}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:3000:3000"
+      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:6379:6379"
     volumes:
       - postgres_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U newton -d newtonbotics"]
-      interval: 5s
-      timeout: 3s
-      retries: 12
-  redis:
-    image: redis:7
-    ports:
-      - "6379:6379"
-    volumes:
       - redis_data:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 3s
-      retries: 12
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/api/health"]
+      interval: 15s
+      timeout: 5s
+      start_period: 30s
+      retries: 5
 
 volumes:
   postgres_data:
