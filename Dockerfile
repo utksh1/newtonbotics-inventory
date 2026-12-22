@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 #
-# Production image for NewtonBotics Inventory: the Rust API plus the built React SPA.
+# NewtonBotics Inventory image: Rust API, built React SPA and local services.
 # Build from the repository root:  docker build -t newtonbotics:latest .
 
 # ---- 1. Web build (React / Vite) -------------------------------------------
@@ -30,29 +30,38 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     && cp target/release/newtonbotics-api target/release/create_admin /out/ \
     && strip /out/newtonbotics-api /out/create_admin
 
-# ---- 3. Runtime ------------------------------------------------------------
-# Same Debian release as the builder image so the glibc versions match.
-FROM debian:bookworm-slim AS runtime
+# ---- 3. All-in-one runtime --------------------------------------------------
+# The API, built SPA, PostgreSQL, Redis, and optional Caddy share one container.
+FROM caddy:2-alpine AS caddy
+FROM redis:7-bookworm AS redis7
+
+FROM postgres:16 AS runtime
 RUN apt-get update \
-    # libssl3: the binary links OpenSSL dynamically (reqwest's default native-tls backend),
-    # so install it explicitly instead of relying on it arriving through ca-certificates.
-    && apt-get install -y --no-install-recommends ca-certificates curl libssl3 \
+    && apt-get install -y --no-install-recommends ca-certificates curl libssl3t64 tini \
     && rm -rf /var/lib/apt/lists/* \
-    && useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin newton
+    && useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin newton \
+    && useradd --system --no-create-home --shell /usr/sbin/nologin redis \
+    && mkdir -p /data /var/lib/redis \
+    && chown redis:redis /data /var/lib/redis
 
 WORKDIR /app
 COPY --from=api /out/newtonbotics-api /app/newtonbotics-api
-# create_admin is on PATH so `docker compose run --rm api create_admin` works.
 COPY --from=api /out/create_admin /usr/local/bin/create_admin
 COPY --from=web /src/apps/web/dist /app/apps/web/dist
+COPY --from=caddy /usr/bin/caddy /usr/bin/caddy
+COPY --from=redis7 /usr/local/bin/redis-server /usr/local/bin/redis-server
+COPY --from=redis7 /usr/local/bin/redis-cli /usr/local/bin/redis-cli
+COPY deploy/Caddyfile /etc/caddy/Caddyfile
+COPY --chmod=755 docker/all-in-one-entrypoint.sh /usr/local/bin/all-in-one-entrypoint
 
 ENV APP_ENV=production \
     PORT=3000 \
-    STATIC_DIR=/app/apps/web/dist
-USER newton
-EXPOSE 3000
+    STATIC_DIR=/app/apps/web/dist \
+    PGDATA=/var/lib/postgresql/data
+EXPOSE 3000 5432 6379 80 443 443/udp
 
 HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=5 \
     CMD curl -fsS "http://127.0.0.1:${PORT}/api/health" >/dev/null || exit 1
 
-CMD ["/app/newtonbotics-api"]
+STOPSIGNAL SIGTERM
+ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/all-in-one-entrypoint"]

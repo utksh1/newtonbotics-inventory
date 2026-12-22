@@ -14,9 +14,8 @@ NewtonBotics Lab Inventory: a club lab tracks components, kiosk checkouts, retur
 ## Commands
 
 ```sh
-docker compose up -d                  # local PostgreSQL 16 + Redis 7
-cargo run -p newtonbotics-api         # API on :3000, applies migrations on start
-npm run dev --workspace apps/web      # Vite on http://localhost:5173 (use exactly this origin)
+docker compose up -d --build          # frontend/API + PostgreSQL 16 + Redis 7 in one container
+npm run dev --workspace apps/web      # optional Vite server on http://localhost:5173
 cargo test --workspace                # API tests (need the local Postgres and Redis)
 npm run test --workspace apps/web -- --run
 npm run typecheck                     # cargo check + tsc
@@ -52,7 +51,7 @@ Fixtures clean up after themselves and opt into journal maintenance for that tra
 
 ## Docker and deployment
 
-`Dockerfile` + `compose.prod.yaml` run Caddy (automatic HTTPS) → API → Postgres + Redis; only Caddy publishes ports. See [docs/operations/docker.md](docs/operations/docker.md) and [deployment.md](docs/operations/deployment.md). Copy `.env.production.example` to `.env` (never commit it). The API image links the system `libssl`.
+`Dockerfile` + `compose.prod.yaml` run Caddy (automatic HTTPS), the API/frontend, Postgres and Redis in one container. Production only publishes Caddy's ports. See [docs/operations/docker.md](docs/operations/docker.md) and [deployment.md](docs/operations/deployment.md). Copy `.env.production.example` to `.env` (never commit it). The API image links the system `libssl`.
 
 ## Working agreements
 

@@ -20,21 +20,17 @@ The full behaviour contract is in [`docs/superpowers/specs/2026-12-22-newtonboti
 
 ## Local setup
 
-1. Install Rust (edition 2024 toolchain), Node.js, npm, and Docker Compose.
-2. Copy `.env.example` to `.env`. The defaults work for local development; set OAuth and SMTP values only when you need them.
-3. Start PostgreSQL 16 and Redis 7: `docker compose up -d`.
-4. Install JavaScript dependencies: `npm install`.
-5. Start the API: `cargo run -p newtonbotics-api` (it applies migrations on start).
-6. Start the web app in another terminal: `npm run dev --workspace apps/web`.
+1. Install Docker Compose. Rust, Node.js and npm are only needed for source development and tests.
+2. Start the frontend, API, PostgreSQL 16 and Redis 7 together: `docker compose up -d --build`.
 
-The Vite server runs at `http://localhost:5173` and proxies `/api` to the API at `http://localhost:3000`. Open the app as exactly `http://localhost:5173` (not `127.0.0.1`): passkeys and cookies are bound to the origin in `APP_BASE_URL`.
+Open `http://127.0.0.1:3000`. Use that exact origin for sign-in and passkeys. The single container serves the built frontend and API and exposes PostgreSQL and Redis on ports 5432 and 6379 for local tooling. To rebuild after source changes, run `docker compose up -d --build` again.
 
 ### Create the first admin
 
 No default account exists. Create or promote an administrator with the bootstrap CLI:
 
 ```sh
-cargo run -p newtonbotics-api --bin create_admin
+docker compose exec app create_admin
 ```
 
 It prompts for an email and a name and sets **no password**. If the email already belongs to an account that never verified it, that account's password is discarded on promotion. Sign in with a configured method: Google, a magic link, or a password set through **Forgot password**. With `APP_ENV=development` and no `SMTP_PASS`, emails are printed to the API's stdout instead of being sent, so copy the link from the API terminal.
@@ -82,12 +78,12 @@ Run the binary with the repository root as its working directory: the API serves
 
 ### Docker
 
-`Dockerfile` builds a single image (API, `create_admin`, and the web app), and `compose.prod.yaml` runs it behind Caddy (automatic HTTPS) with PostgreSQL and Redis:
+`Dockerfile` builds one image containing the frontend, API, PostgreSQL, Redis and Caddy. Both local and production Compose start one container:
 
 ```sh
 cp .env.production.example .env   # fill in DOMAIN, POSTGRES_PASSWORD, SMTP and Google values
 docker compose -f compose.prod.yaml up -d --build
-docker compose -f compose.prod.yaml run --rm api create_admin
+docker compose -f compose.prod.yaml exec app create_admin
 ```
 
 See [`docs/operations/docker.md`](docs/operations/docker.md) for local HTTPS testing, backups, and updates.
