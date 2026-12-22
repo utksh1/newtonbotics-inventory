@@ -72,6 +72,7 @@ pub fn build_router(state: AppState) -> Router {
         .merge(routes::kiosk::router(include_simulate_tap))
         .merge(routes::catalog::router())
         .merge(routes::checkouts::router())
+        .merge(routes::returns::router())
         .merge(routes::admin_members::router())
         .merge(routes::admin_inventory::router())
         .merge(routes::media_exports::router())
@@ -107,11 +108,11 @@ async fn kiosk_response_headers(
         "/api/checkouts" | "/api/consumption" | "/api/returns" | "/api/returns/locked"
     ) || (path.starts_with("/api/admin/requests/")
         && path.ends_with("/confirm"))
-        || (path.starts_with("/api/admin/returns/") && path.ends_with("/accept"));
+        || path.starts_with("/api/admin/returns/");
     let kiosk_token = crate::auth::kiosk::cookie_token(request.headers(), "nb_kiosk");
     let device_token = crate::auth::kiosk::cookie_token(request.headers(), "nb_kiosk_device");
     let mut response = next.run(request).await;
-    if is_kiosk_path {
+    if is_kiosk_path || is_custody_action {
         response
             .headers_mut()
             .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));

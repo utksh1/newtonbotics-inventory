@@ -20,6 +20,7 @@ type BasketValue = {
   remove: (componentId: string) => void
   groupLines: (group: BasketGroup) => BasketLine[]
   idempotencyKey: (group: BasketGroup) => string
+  resetKey: (group: BasketGroup) => void
   completeGroup: (group: BasketGroup) => void
   clear: () => void
 }
@@ -105,7 +106,7 @@ export function BasketProvider({ children }: { children: ReactNode }) {
     setKeys({ open: '', locked: '', consumables: '' })
   }, [])
 
-  const value = useMemo(() => ({ lines, add, setQuantity, remove, groupLines, idempotencyKey, completeGroup, clear }), [lines, add, setQuantity, remove, groupLines, idempotencyKey, completeGroup, clear])
+  const value = useMemo(() => ({ lines, add, setQuantity, remove, groupLines, idempotencyKey, resetKey: discardKey, completeGroup, clear }), [lines, add, setQuantity, remove, groupLines, idempotencyKey, discardKey, completeGroup, clear])
   return <BasketContext.Provider value={value}>{children}</BasketContext.Provider>
 }
 

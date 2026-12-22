@@ -1116,7 +1116,7 @@ git commit -m "feat(checkout): atomic open checkout, concurrency row locks and k
   - `reject_locked_return(tx, return_id, actor, reason)` -> `PENDING -> REJECTED`
   - Routes: `POST /api/returns`, `POST /api/returns/locked` (kiosk-gated), `GET /api/me/returns` (anywhere), `GET /api/admin/returns`, `POST /api/admin/returns/:id/accept`, `POST /api/admin/returns/:id/reject`.
 
-- [ ] **Step 1: Write failing return tests (Review Focus #4 over-return & remote block)**
+- [x] **Step 1: Write failing return tests (Review Focus #4 over-return & remote block)**
 
 ```rust
 // apps/api/tests/returns.rs
@@ -1193,21 +1193,21 @@ async fn locked_return_stays_borrowed_until_admin_accepts_and_rejects_duplicate_
 }
 ```
 
-- [ ] **Step 2: Run to verify tests fail**
+- [x] **Step 2: Run to verify tests fail**
 
 Run: `cargo test --manifest-path apps/api/Cargo.toml --test returns`
 Expected: FAIL — returns service and endpoints missing.
 
-- [ ] **Step 3: Implement `services/returns.rs`, `routes/returns.rs`, `Returns.tsx`, and `AdminReturns.tsx`**
+- [x] **Step 3: Implement `services/returns.rs`, `routes/returns.rs`, `Returns.tsx`, and `AdminReturns.tsx`**
 
 Lock checkout-item IDs ascending, pending return-entry IDs ascending, and balance component IDs ascending. On remote sessions in `Returns.tsx`, display active borrowings & pending locked returns read-only with a banner explaining physical returns must be submitted on the lab PC. Admin rejection is available remotely; acceptance requires an admin session and authorized device cookie. Add a race test in which two return submissions against the same final outstanding quantity yield one accepted submission and one `409 RETURN_EXCEEDS_OUTSTANDING`, and a concurrent accept/write-off cannot settle the same unit twice.
 
-- [ ] **Step 4: Run tests and typecheck to verify they pass**
+- [x] **Step 4: Run tests and typecheck to verify they pass**
 
 Run: `cargo test --manifest-path apps/api/Cargo.toml --test returns && npm run typecheck`
 Expected: PASS — open partial math, auto issue creation, locked pending lock, and remote gate green.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add apps/api/src apps/api/tests apps/web/src

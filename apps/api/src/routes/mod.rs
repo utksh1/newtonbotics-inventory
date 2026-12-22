@@ -9,3 +9,4 @@ pub mod checkouts;
 pub mod kiosk;
 pub mod media_exports;
 pub mod onboarding;
+pub mod returns;

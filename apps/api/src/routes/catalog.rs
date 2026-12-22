@@ -403,7 +403,7 @@ async fn history_value(pool: &PgPool, member_id: Uuid) -> Result<Value, AppError
     }))
 }
 
-async fn require_member_id(
+pub(crate) async fn require_member_id(
     headers: &HeaderMap,
     pool: &PgPool,
     redis: &crate::cache::RedisStore,
