@@ -912,6 +912,7 @@ async fn redeem_invite(
     if token_user_id != Some(invited_user_id) || email != token_email || status != "INVITED" {
         return Err(invalid_token());
     }
+    ensure_signup_email_domain(&email)?;
     sqlx::query(
         "UPDATE user_accounts SET email_verified = true, password_hash = $2, \
          account_status = 'ACTIVE', updated_at = now() WHERE id = $1",

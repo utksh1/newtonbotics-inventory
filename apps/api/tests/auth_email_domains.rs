@@ -95,3 +95,46 @@ async fn admin_invites_reject_unapproved_domains() {
     assert!(app.mailer.messages().await.is_empty());
     app.cleanup().await.unwrap();
 }
+
+#[tokio::test]
+async fn invite_redemption_rejects_legacy_unapproved_domains() {
+    let app = common::spawn_test_app().await;
+    let user_id = uuid::Uuid::new_v4();
+    let (token, token_hash) = newtonbotics_api::auth::tokens::generate_opaque_token();
+    sqlx::query(
+        "INSERT INTO user_accounts (id, email, email_verified, name, role, account_status) \
+         VALUES ($1, 'legacy@gmail.com', false, 'Legacy Invite', 'USER', 'INVITED')",
+    )
+    .bind(user_id)
+    .execute(&app.pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO auth_tokens (id, purpose, email, user_id, token_hash, expires_at) \
+         VALUES ($1, 'INVITE', 'legacy@gmail.com', $2, $3, now() + interval '15 minutes')",
+    )
+    .bind(uuid::Uuid::new_v4())
+    .bind(user_id)
+    .bind(token_hash)
+    .execute(&app.pool)
+    .await
+    .unwrap();
+
+    let response = app
+        .post(
+            "/api/auth/invite/redeem",
+            json!({ "token": token, "newPassword": "correct horse battery staple" }),
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert_eq!(response.json()["error"]["code"], "EMAIL_DOMAIN_NOT_ALLOWED");
+    let account_status: String =
+        sqlx::query_scalar("SELECT account_status::text FROM user_accounts WHERE id = $1")
+            .bind(user_id)
+            .fetch_one(&app.pool)
+            .await
+            .unwrap();
+    assert_eq!(account_status, "INVITED");
+
+    app.cleanup().await.unwrap();
+}
