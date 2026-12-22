@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { apiFetch } from '../../api'
 import { ThemeToggle } from '../../components/ThemeToggle'
 import { useBasket } from '../../context/BasketContext'
 import { clearKioskMember, setKioskMember, type KioskMember } from './session'
+import { createKeyboardReader } from '../../reader/keyboardReader'
 
 type KioskStatus = { authorized: boolean; deviceLabel?: string }
 type IdentifyResult = { member: KioskMember; timeoutSeconds: number }
@@ -20,8 +21,6 @@ export default function KioskWelcome() {
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const scanBuffer = useRef('')
-  const lastKeyAt = useRef(0)
 
   useEffect(() => {
     let active = true
@@ -40,7 +39,7 @@ export default function KioskWelcome() {
     return () => { active = false }
   }, [clearBasket])
 
-  async function identify(identifier: string, mode: 'card' | 'studentId', simulate = false) {
+  const identify = useCallback(async (identifier: string, mode: 'card' | 'studentId', simulate = false) => {
     if (!identifier.trim() || busy) return
     setBusy(true)
     setError('')
@@ -58,28 +57,15 @@ export default function KioskWelcome() {
     } finally {
       setBusy(false)
     }
-  }
+  }, [busy, navigate])
 
   useEffect(() => {
     if (!status?.authorized) return
-    function onKeyDown(event: KeyboardEvent) {
-      const target = event.target
-      if (target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) return
-      if (event.key === 'Enter') {
-        const scanned = scanBuffer.current
-        scanBuffer.current = ''
-        if (scanned.length >= 3) void identify(scanned, 'card')
-        return
-      }
-      if (event.key.length !== 1 || event.ctrlKey || event.metaKey || event.altKey) return
-      const now = Date.now()
-      if (now - lastKeyAt.current > 120) scanBuffer.current = ''
-      scanBuffer.current += event.key
-      lastKeyAt.current = now
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [status?.authorized, busy])
+    const reader = createKeyboardReader({ suffix: 'Enter', debounceMs: 1500, stallTimeoutMs: 120 })
+    const unsubscribe = reader.onRead((identifier) => { void identify(identifier, 'card') })
+    reader.start()
+    return () => { unsubscribe(); reader.stop() }
+  }, [status?.authorized, identify])
 
   function submitStudentId(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()

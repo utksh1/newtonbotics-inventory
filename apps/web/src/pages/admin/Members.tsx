@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { apiFetch } from '../../api'
+import { createKeyboardReader } from '../../reader/keyboardReader'
 
 type Card = { id: string; identifier: string; status: 'ACTIVE' | 'REPLACED' | 'REVOKED'; enrolledAt: string; replacedAt: string | null }
 type Member = { id: string; name: string; studentId: string; email: string | null; status: 'ACTIVE' | 'INACTIVE'; createdAt: string; cards: Card[]; openLoans: number }
@@ -20,6 +21,7 @@ export default function Members() {
   const [creating, setCreating] = useState(false)
   const [form, setForm] = useState<MemberForm>(blankForm)
   const [cardIdentifier, setCardIdentifier] = useState('')
+  const [capturingCard, setCapturingCard] = useState(false)
   const [replacementIdentifier, setReplacementIdentifier] = useState('')
   const [replacementCardId, setReplacementCardId] = useState('')
   const [rejectReasons, setRejectReasons] = useState<Record<string, string>>({})
@@ -42,6 +44,18 @@ export default function Members() {
   }, [search])
 
   useEffect(() => { void load() }, [load])
+
+  useEffect(() => {
+    if (!capturingCard || !selected) return
+    const reader = createKeyboardReader({ suffix: 'Enter', debounceMs: 1500, stallTimeoutMs: 120 })
+    const unsubscribe = reader.onRead((identifier) => {
+      setCardIdentifier(identifier)
+      setCapturingCard(false)
+      setMessage('Card captured. Submit to link this card.')
+    })
+    reader.start()
+    return () => { unsubscribe(); reader.stop() }
+  }, [capturingCard, selected])
 
   async function showDetails(memberId: string) {
     try {
@@ -80,6 +94,7 @@ export default function Members() {
   async function linkCard(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!selected) return
+    setCapturingCard(false)
     try {
       await apiFetch(`/admin/members/${selected.member.id}/cards`, { method: 'POST', body: JSON.stringify({ identifier: cardIdentifier }) })
       setCardIdentifier('')
@@ -181,9 +196,10 @@ export default function Members() {
 
       {(creating || editing) && <div className="admin-modal-backdrop" role="presentation"><section aria-labelledby="member-form-title" aria-modal="true" className="admin-modal" role="dialog"><div className="admin-section-heading"><h2 id="member-form-title">{editing ? 'Edit member' : 'Enroll member'}</h2><button aria-label="Close member form" className="admin-button" onClick={() => { setCreating(false); setEditing(null) }} type="button">Close</button></div><form className="admin-form" onSubmit={saveMember}><label>Name<input autoComplete="name" maxLength={120} required value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} /></label><label>Student ID<input required value={form.studentId} onChange={(event) => setForm({ ...form, studentId: event.target.value })} /></label><label>Email<input autoComplete="email" type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} /></label><button className="admin-button primary" type="submit">{editing ? 'Save changes' : 'Enroll member'}</button></form></section></div>}
 
-      {selected && <div className="admin-drawer-backdrop" role="presentation" onClick={(event) => { if (event.target === event.currentTarget) setSelected(null) }}><aside aria-label={`Member details for ${selected.member.name}`} aria-modal="true" className="admin-drawer" role="dialog"><div className="admin-section-heading"><div><div className="admin-eyebrow">MEMBER RECORD</div><h2>{selected.member.name}</h2></div><button aria-label="Close member details" className="admin-button" onClick={() => setSelected(null)} type="button">Close</button></div><p className="admin-muted">{selected.member.studentId} · {selected.member.email || 'No email'}</p>
+      {selected && <div className="admin-drawer-backdrop" role="presentation" onClick={(event) => { if (event.target === event.currentTarget) { setCapturingCard(false); setSelected(null) } }}><aside aria-label={`Member details for ${selected.member.name}`} aria-modal="true" className="admin-drawer" role="dialog"><div className="admin-section-heading"><div><div className="admin-eyebrow">MEMBER RECORD</div><h2>{selected.member.name}</h2></div><button aria-label="Close member details" className="admin-button" onClick={() => { setCapturingCard(false); setSelected(null) }} type="button">Close</button></div><p className="admin-muted">{selected.member.studentId} · {selected.member.email || 'No email'}</p>
         <section className="admin-card drawer-card"><h3>Cards</h3>{selected.cards.length === 0 ? <p className="admin-muted">No cards linked.</p> : <ul className="admin-card-list">{selected.cards.map((card) => <li key={card.id}><span><strong>{card.identifier}</strong><span className="admin-cell-subtitle">{card.status}</span></span>{card.status === 'ACTIVE' && <div className="admin-inline-actions"><button className="admin-button compact-admin-button" onClick={() => setReplacementCardId(card.id)} type="button">Replace</button><button className="admin-button compact-admin-button danger" onClick={() => void revokeCard(card)} type="button">Revoke</button></div>}</li>)}</ul>}
-          <form className="admin-inline-actions admin-card-form" onSubmit={linkCard}><label>Link card<input required placeholder="Card identifier" value={cardIdentifier} onChange={(event) => setCardIdentifier(event.target.value)} /></label><button className="admin-button primary" type="submit">Link card</button></form>
+          <form className="admin-inline-actions admin-card-form" onSubmit={linkCard}><label>Link card<input required placeholder="Card identifier" value={cardIdentifier} onChange={(event) => setCardIdentifier(event.target.value)} /></label><button className="admin-button" onClick={() => setCapturingCard((current) => !current)} type="button">{capturingCard ? 'Cancel scan' : 'Scan card'}</button><button className="admin-button primary" type="submit">Link card</button></form>
+          {capturingCard && <p className="admin-muted" role="status">Ready for card scan. Tap the card on the connected reader.</p>}
           {replacementCardId && <form className="admin-inline-actions admin-card-form" onSubmit={replaceCard}><label>Replacement card<input required placeholder="New card identifier" value={replacementIdentifier} onChange={(event) => setReplacementIdentifier(event.target.value)} /></label><button className="admin-button primary" type="submit">Confirm replacement</button><button className="admin-button" onClick={() => setReplacementCardId('')} type="button">Cancel</button></form>}
         </section>
         <section className="admin-card drawer-card"><h3>Borrowing history</h3>{selected.history.length === 0 ? <p className="admin-muted">No checkout history.</p> : <div className="admin-history-list">{selected.history.map((checkout) => <article key={checkout.id}><div><strong>{checkout.reference}</strong><span className="admin-cell-subtitle">{checkout.status} · due {new Date(checkout.dueAt).toLocaleDateString()}</span></div>{checkout.items.map((item) => <p key={item.id}>{item.component}: {item.outstandingQuantity} outstanding of {item.checkedOutQuantity} {item.unit}</p>)}</article>)}</div>}</section>

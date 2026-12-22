@@ -1515,7 +1515,7 @@ git commit -m "feat(history,overdue): reconciliation, transaction search, overdu
   - `CardReader` interface (`start()`, `stop()`, `onRead(cb)`, `onDisconnect(cb)`) and `createKeyboardReader({ suffix, debounceMs: 1500, stallTimeoutMs })`
   - Wired into `KioskWelcome.tsx` (`mode: "card"`, keeping `mode: "studentId"` manual fallback) and `Members.tsx` card enrollment capture.
 
-- [ ] **Step 1: Write failing identifier & keyboard reader unit tests**
+- [x] **Step 1: Write failing identifier & keyboard reader unit tests**
 
 ```ts
 // apps/web/tests/reader.test.ts
@@ -1548,7 +1548,7 @@ describe("card reader adapter", () => {
 });
 ```
 
-- [ ] **Step 2: Run to verify tests fail**
+- [x] **Step 2: Run to verify tests fail**
 
 Run: `npm test --workspace apps/web`
 Expected: FAIL — reader normalization and adapter missing.
@@ -1557,12 +1557,12 @@ Expected: FAIL — reader normalization and adapter missing.
 
 Open a plain text editor on the lab PC and tap university cards on the connected reader without writing to any card. Record reader model, PC OS, emitted prefix/suffix/encoding, repeatability, and selected transport (`keyboardReader` vs origin-restricted `apps/reader-bridge`). *(If hardware is unavailable during automated execution, implement and test `normalize.ts` + `keyboardReader.ts` and stop cleanly at live hardware sign-off until the lab PC reader is tested.)*
 
-- [ ] **Step 4: Implement `normalize.ts`, `keyboardReader.ts`, wire `KioskWelcome.tsx` / `Members.tsx`, and run tests**
+- [x] **Step 4: Implement `normalize.ts`, `keyboardReader.ts`, wire `KioskWelcome.tsx` / `Members.tsx`, and run tests**
 
 Run: `npm test --workspace apps/web && npm run typecheck`
 Expected: PASS — adapter unit tests pass; manual live-PC tap verification passes when hardware is connected.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add docs/operations/reader-setup.md apps/web/src apps/web/tests
