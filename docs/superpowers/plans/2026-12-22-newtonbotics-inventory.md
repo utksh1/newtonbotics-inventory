@@ -1584,21 +1584,21 @@ git commit -m "feat(reader): card identifier normalization, keyboard adapter and
 **Interfaces:**
 - Consumes: Complete running `apps/api` + built `apps/web/dist` + PostgreSQL + Redis.
 
-- [ ] **Step 1: Write Playwright E2E specs covering all core browser journeys**
+- [x] **Step 1: Write Playwright E2E specs covering all core browser journeys**
 
 Cover: (a) email signup + verify + onboarding + admin reject/resubmit + approve; (b) invited ADMIN/USER activation and expired/replayed invite rejection; (c) CDP virtual WebAuthn Passkey register + sign-in; (d) remote portal viewing rentals/issues + submitting locked request + verifying remote `KIOSK_REQUIRED` block on open checkout, handover confirm, and locked-return accept; (e) admin authorizing lab-PC kiosk -> dev tap revoking lingering admin session -> open checkout -> partial return (working + damaged) -> consumable take -> 120 s timeout and no-store/back-navigation wipe; (f) kiosk admin handover, overdue override, write-off, full-bucket reconciliation, component photo upload, CSV download, light/dark themes, and keyboard navigation.
 
-- [ ] **Step 2: Run E2E against real running server and fix any defects in owning modules**
+- [x] **Step 2: Run E2E against real running server and fix any defects in owning modules**
 
 Run: `npm run test:e2e`
 Expected: PASS — all browser flows pass end-to-end.
 
-- [ ] **Step 3: Run full release verification gate & check production build**
+- [x] **Step 3: Run full release verification gate & check production build**
 
 Run: `cargo test --manifest-path apps/api/Cargo.toml && npm test --workspace apps/web && npm run typecheck && npm run build --workspace apps/web && npm run test:e2e && ! grep -ri "simulate-tap" apps/web/dist`
 Expected: zero failures across Rust, Vitest, TypeScript, production build, and Playwright; `simulate-tap` absent from `apps/web/dist`.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add e2e package.json
@@ -1607,29 +1607,31 @@ git commit -m "test(e2e): full browser specs covering auth, kiosk isolation, inv
 
 ### Task 20: Hosted Production Deployment, Backup Verification & Club Pilot
 
+**Current state:** The deployment, backup/restore, and member-guide procedures are documented. Hosting and pilot execution are blocked because the workspace contains no hosting provider, domain/DNS owner, production database/Redis plan, secret owner, production OAuth/Gmail credentials, or authorized lab-PC access.
+
 **Files:**
 - Create: `docs/operations/deployment.md`, `docs/operations/backup-restore.md`, `docs/operations/member-guide.md`
 
 **Interfaces:**
 - Consumes: Validated build (Task 19); target hosting provider & domain (`APP_BASE_URL`).
 
-- [ ] **Step 1: Resolve hosting prerequisites and configure environment (`docs/operations/deployment.md`)**
+- [ ] **Step 1: Resolve hosting prerequisites and configure environment (`docs/operations/deployment.md`) — BLOCKED**
 
 Before deployment, record the chosen provider, domain/DNS owner, managed PostgreSQL and Redis plan, secret owner, Google OAuth production credentials, Gmail App Password owner, and access to the authorized lab PC. Deploy the Rust binary + built `apps/web/dist` behind HTTPS (`APP_BASE_URL`), restrict database/Redis network access, set `APP_ENV=production`, session secret, Google OAuth redirect URI (`${APP_BASE_URL}/api/auth/google/callback`), and Gmail SMTP credentials. This step is explicitly blocked until those named prerequisites are supplied.
 
-- [ ] **Step 2: Verify email, backups & restore drill (`docs/operations/backup-restore.md`)**
+- [ ] **Step 2: Verify email, backups & restore drill (`docs/operations/backup-restore.md`) — RUNBOOK WRITTEN; PRODUCTION EXECUTION BLOCKED**
 
 Run `POST /api/admin/test-email` from production `/admin/settings` to confirm Gmail SMTP delivery. Configure encrypted automated daily off-site `pg_dump` backups, retention and access controls; define RPO/RTO, restore owner and failure alerts. Perform a full restore into a clean verification database and record commands, elapsed time, recovered row/image checks, and result.
 
-- [ ] **Step 3: Bootstrap initial admin, load verified stock & authorize lab PC**
+- [ ] **Step 3: Bootstrap initial admin, load verified stock & authorize lab PC — BLOCKED**
 
 Create initial `ADMIN` via `create_admin` CLI, import verified physical stock counts (as reasoned `RECEIVE` movements after confirming each component's base unit), enroll initial members/cards (or let members self-register via Google OAuth + onboarding approval), remove any demo records, and authorize the lab PC browser (`nb_kiosk_device`).
 
-- [ ] **Step 4: Run 1-week club pilot & member guide (`docs/operations/member-guide.md`)**
+- [ ] **Step 4: Run 1-week club pilot & member guide (`docs/operations/member-guide.md`) — BLOCKED**
 
 Pilot with volunteer members, verify physical counts on `/admin/reconciliation` and overdue workflows, resolve discrepancies via reasoned adjustments, and record pilot acceptance in `docs/operations/deployment.md`.
 
-- [ ] **Step 5: Run final verification gate and commit operations docs**
+- [x] **Step 5: Run final verification gate and commit operations docs**
 
 Run: `cargo test --manifest-path apps/api/Cargo.toml && npm test --workspace apps/web && npm run typecheck && npm run build --workspace apps/web && npm run test:e2e`
 Expected: PASS — all suites green on release commit.
