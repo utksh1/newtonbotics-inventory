@@ -78,6 +78,7 @@ pub fn build_router(state: AppState) -> Router {
         .merge(routes::requests::router())
         .merge(routes::admin_members::router())
         .merge(routes::admin_inventory::router())
+        .merge(routes::admin_history::router())
         .merge(routes::media_exports::router())
         .with_state(state);
     let dist = std::path::Path::new("apps/web/dist");
@@ -119,6 +120,10 @@ async fn kiosk_response_headers(
         || path.starts_with("/api/admin/issues")
         || path == "/api/admin/repairs"
         || path == "/api/admin/disposals"
+        || path.starts_with("/api/admin/transactions")
+        || path.starts_with("/api/admin/reconciliation/")
+        || path.starts_with("/api/admin/overdue")
+        || path.starts_with("/api/admin/checkouts/")
         || path.starts_with("/api/admin/returns/");
     let kiosk_token = crate::auth::kiosk::cookie_token(request.headers(), "nb_kiosk");
     let device_token = crate::auth::kiosk::cookie_token(request.headers(), "nb_kiosk_device");

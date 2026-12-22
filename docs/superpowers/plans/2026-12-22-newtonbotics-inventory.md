@@ -1401,7 +1401,7 @@ Ensure `Review.tsx` renders distinct references (`CHK-…`, `REQ-…`, `CON-…`
 Run: `cargo test --manifest-path apps/api/Cargo.toml --test consumables_and_issues && npm run typecheck`
 Expected: PASS — exact inclusive consumable math (`200 - 10 = 190`), remote issue reporting, and repair/disposal movements green.
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```bash
 git add apps/api/src apps/api/tests apps/web/src
@@ -1429,7 +1429,7 @@ git commit -m "feat(consumables,issues): threshold takes, unified review submit,
   - `write_off_loan(tx, checkout_item_id, qty, reason, idempotency_key, actor)` -> locks checkout item, its pending return entries, then balance in global order; validates `qty <= outstanding - pending_locked_returns`, decrements `borrowed -N, owned -N`, increments `written_off_quantity +N`, writes `StockMovement(DISPOSAL, source_type='WRITE_OFF', reason)` + `AuditLog(LOAN_WRITE_OFF)`, closes `Checkout` when resolved, lifts `OVERDUE_LOANS_BLOCK`
   - Routes: `GET /api/admin/transactions`, `GET /api/admin/reconciliation/:componentId`, `GET /api/admin/overdue`, `POST /api/admin/overdue/notes`, `POST /api/admin/checkouts/:checkoutItemId/write-off`.
 
-- [ ] **Step 1: Write the failing history, reconciliation & write-off tests**
+- [x] **Step 1: Write the failing history, reconciliation & write-off tests**
 
 ```rust
 // apps/api/tests/history_reconcile_writeoff.rs
@@ -1462,28 +1462,28 @@ async fn reconciliation_matches_after_write_off_and_unblocks_overdue_member() {
 }
 ```
 
-- [ ] **Step 2: Run to verify tests fail**
+- [x] **Step 2: Run to verify tests fail**
 
 Run: `cargo test --manifest-path apps/api/Cargo.toml --test history_reconcile_writeoff`
 Expected: FAIL — history, reconciliation, and write-off endpoints missing.
 
-- [ ] **Step 3: Implement filtered transaction and overdue queries**
+- [x] **Step 3: Implement filtered transaction and overdue queries**
 
 Implement cursor-paginated transaction search with bounded filters and left joins that preserve deactivated names; implement overdue lines and contact-note audit entries. Add tests for pagination, filters, deactivated records, and notes.
 
-- [ ] **Step 4: Implement full five-bucket reconciliation**
+- [x] **Step 4: Implement full five-bucket reconciliation**
 
 Every component starts with journaled `RECEIVE` movements. Verify all five movement sums (`available`, `borrowed`, `damaged`, `other_unavailable`, `owned`) equal their live balance values and `balance.borrowed == sum(open checkout item outstanding)`. Include a test that alters one journal delta in a fixture and confirms the correct bucket is reported inconsistent.
 
-- [ ] **Step 5: Implement write-off with the global lock order**
+- [x] **Step 5: Implement write-off with the global lock order**
 
 Lock the checkout item, pending return entries, and balance in the documented order; write off only non-pending outstanding quantity. Test idempotent replay, over-write-off, and parallel return/write-off so only one can settle each unit.
 
-- [ ] **Step 6: Build transaction, reconciliation, and overdue pages and wire exports**
+- [x] **Step 6: Build transaction, reconciliation, and overdue pages and wire exports**
 
 Add filters, pagination, mismatch detail by bucket, contact notes, write-off actions, and CSV download controls.
 
-- [ ] **Step 7: Run tests and typecheck to verify they pass**
+- [x] **Step 7: Run tests and typecheck to verify they pass**
 
 Run: `cargo test --manifest-path apps/api/Cargo.toml --test history_reconcile_writeoff && npm run typecheck`
 Expected: PASS — exact reconciliation math across write-offs, overdue notes, and CSV exports green.

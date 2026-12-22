@@ -1,4 +1,5 @@
 pub mod admin_dashboard;
+pub mod admin_history;
 pub mod admin_inventory;
 pub mod admin_kiosk;
 pub mod admin_members;

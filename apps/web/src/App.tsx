@@ -27,6 +27,9 @@ import Requests from './pages/member/Requests'
 import AdminRequests from './pages/admin/AdminRequests'
 import ReportIssue from './pages/member/ReportIssue'
 import AdminReports from './pages/admin/AdminReports'
+import Transactions from './pages/admin/Transactions'
+import Reconciliation from './pages/admin/Reconciliation'
+import Overdue from './pages/admin/Overdue'
 
 function KioskHomeRoute() {
   const location = useLocation()
@@ -65,10 +68,6 @@ function NotReady() {
   return <main className="page-shell"><p className="eyebrow">COMING NEXT</p><h1>Inventory setup is underway.</h1><Link className="text-link" to="/">Back to home</Link></main>
 }
 
-function AdminComingSoon({ title }: { title: string }) {
-  return <section className="admin-placeholder"><div className="admin-eyebrow">COMING NEXT</div><h1>{title}</h1><p>This admin workspace is part of the next build task.</p></section>
-}
-
 export default function App() {
   return <BasketProvider><KioskPrivacyBoundary /><Routes>
     <Route path="/" element={<Home />} />
@@ -95,10 +94,10 @@ export default function App() {
       <Route path="members" element={<Members />} />
       <Route path="requests" element={<AdminRequests />} />
       <Route path="returns" element={<AdminReturns />} />
-      <Route path="overdue" element={<AdminComingSoon title="Overdue" />} />
+      <Route path="overdue" element={<Overdue />} />
       <Route path="reports" element={<AdminReports />} />
-      <Route path="transactions" element={<AdminComingSoon title="Transactions" />} />
-      <Route path="reconciliation" element={<AdminComingSoon title="Reconciliation" />} />
+      <Route path="transactions" element={<Transactions />} />
+      <Route path="reconciliation" element={<Reconciliation />} />
       <Route path="settings" element={<Settings />} />
     </Route>
     <Route path="*" element={<NotReady />} />
