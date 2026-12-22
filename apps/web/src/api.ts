@@ -9,6 +9,9 @@ export class ApiError extends Error {
   }
 }
 
+export const AUTH_FAILURE_EVENT = 'newtonbotics:auth-failure'
+export type AuthFailure = { status: number; code: string }
+
 type ErrorEnvelope = { error?: { code?: string; message?: string } }
 
 export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -27,11 +30,20 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
   })
   const body = (await response.json().catch(() => ({}))) as T & ErrorEnvelope
   if (!response.ok) {
-    throw new ApiError(
+    const error = new ApiError(
       response.status,
       body.error?.code ?? 'REQUEST_FAILED',
       body.error?.message ?? 'The request could not be completed.',
     )
+    const sessionFailure = error.code === 'UNAUTHENTICATED'
+      || (error.status === 403 && ['ACCOUNT_PENDING', 'ACCOUNT_REJECTED', 'FORBIDDEN'].includes(error.code))
+    const authProfileRequest = path === '/auth/me' || path === '/api/auth/me'
+    if (sessionFailure && !authProfileRequest && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent<AuthFailure>(AUTH_FAILURE_EVENT, {
+        detail: { status: error.status, code: error.code },
+      }))
+    }
+    throw error
   }
   return body as T
 }

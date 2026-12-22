@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { apiFetch } from '../../api'
+import '../../theme.css'
 import { ThemeToggle } from '../../components/ThemeToggle'
 import { useBasket } from '../../context/BasketContext'
 import { clearKioskMember, setKioskMember, type KioskMember } from './session'
@@ -74,7 +75,7 @@ export default function KioskWelcome() {
 
   return (
     <main className="kiosk-shell">
-      <header className="kiosk-topbar"><a className="kiosk-brand" href="/" aria-label="NewtonBotics home"><span className="brand-mark" aria-hidden="true">N</span><span>NewtonBotics<span className="brand-subtitle">LAB INVENTORY</span></span></a><ThemeToggle /></header>
+      <header className="kiosk-topbar"><a className="kiosk-brand" href="/"><span className="brand-mark" aria-hidden="true">N</span><span>NewtonBotics<span className="brand-subtitle">LAB INVENTORY</span></span></a><ThemeToggle /></header>
       <section className="kiosk-welcome-card">
         <div className="admin-eyebrow">AUTHORIZED LAB WALK-UP</div>
         <h1>Welcome to the <span>lab.</span></h1>

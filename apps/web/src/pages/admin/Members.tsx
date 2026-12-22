@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { apiFetch } from '../../api'
 import { createKeyboardReader } from '../../reader/keyboardReader'
 
@@ -28,6 +28,61 @@ export default function Members() {
   const [signupCards, setSignupCards] = useState<Record<string, string>>({})
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
+  const dialogRef = useRef<HTMLElement>(null)
+  const dialogReturnFocusRef = useRef<HTMLElement | null>(null)
+  const dialogWasOpenRef = useRef(false)
+  const dialogOpen = creating || editing !== null || selected !== null
+
+  useEffect(() => {
+    if (dialogOpen) {
+      if (!dialogWasOpenRef.current) {
+        dialogReturnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+      }
+      dialogWasOpenRef.current = true
+      dialogRef.current?.focus()
+    } else if (dialogWasOpenRef.current) {
+      dialogWasOpenRef.current = false
+      if (dialogReturnFocusRef.current?.isConnected) dialogReturnFocusRef.current.focus()
+      dialogReturnFocusRef.current = null
+    }
+  }, [dialogOpen])
+
+  function closeDialog() {
+    if (selected) {
+      setCapturingCard(false)
+      setSelected(null)
+    } else {
+      setCreating(false)
+      setEditing(null)
+    }
+  }
+
+  function handleDialogKeyDown(event: ReactKeyboardEvent<HTMLElement>) {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      closeDialog()
+      return
+    }
+    if (event.key !== 'Tab') return
+
+    const focusable = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(
+      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    )).filter((element) => element.getClientRects().length > 0)
+    const first = focusable[0]
+    const last = focusable[focusable.length - 1]
+    const active = document.activeElement
+
+    if (!first || !last) {
+      event.preventDefault()
+      event.currentTarget.focus()
+    } else if (event.shiftKey && (active === first || active === event.currentTarget)) {
+      event.preventDefault()
+      last.focus()
+    } else if (!event.shiftKey && (active === last || !event.currentTarget.contains(active))) {
+      event.preventDefault()
+      first.focus()
+    }
+  }
 
   const load = useCallback(async () => {
     try {
@@ -194,9 +249,9 @@ export default function Members() {
         </tbody></table></div>}
       </section>
 
-      {(creating || editing) && <div className="admin-modal-backdrop" role="presentation"><section aria-labelledby="member-form-title" aria-modal="true" className="admin-modal" role="dialog"><div className="admin-section-heading"><h2 id="member-form-title">{editing ? 'Edit member' : 'Enroll member'}</h2><button aria-label="Close member form" className="admin-button" onClick={() => { setCreating(false); setEditing(null) }} type="button">Close</button></div><form className="admin-form" onSubmit={saveMember}><label>Name<input autoComplete="name" maxLength={120} required value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} /></label><label>Student ID<input required value={form.studentId} onChange={(event) => setForm({ ...form, studentId: event.target.value })} /></label><label>Email<input autoComplete="email" type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} /></label><button className="admin-button primary" type="submit">{editing ? 'Save changes' : 'Enroll member'}</button></form></section></div>}
+      {(creating || editing) && <div className="admin-modal-backdrop" role="presentation"><section aria-labelledby="member-form-title" aria-modal="true" className="admin-modal" onKeyDown={handleDialogKeyDown} ref={dialogRef} role="dialog" tabIndex={-1}><div className="admin-section-heading"><h2 id="member-form-title">{editing ? 'Edit member' : 'Enroll member'}</h2><button className="admin-button" onClick={closeDialog} type="button">Close</button></div><form className="admin-form" onSubmit={saveMember}><label>Name<input autoComplete="name" maxLength={120} required value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} /></label><label>Student ID<input required value={form.studentId} onChange={(event) => setForm({ ...form, studentId: event.target.value })} /></label><label>Email<input autoComplete="email" type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} /></label><button className="admin-button primary" type="submit">{editing ? 'Save changes' : 'Enroll member'}</button></form></section></div>}
 
-      {selected && <div className="admin-drawer-backdrop" role="presentation" onClick={(event) => { if (event.target === event.currentTarget) { setCapturingCard(false); setSelected(null) } }}><aside aria-label={`Member details for ${selected.member.name}`} aria-modal="true" className="admin-drawer" role="dialog"><div className="admin-section-heading"><div><div className="admin-eyebrow">MEMBER RECORD</div><h2>{selected.member.name}</h2></div><button aria-label="Close member details" className="admin-button" onClick={() => { setCapturingCard(false); setSelected(null) }} type="button">Close</button></div><p className="admin-muted">{selected.member.studentId} · {selected.member.email || 'No email'}</p>
+      {selected && <div className="admin-drawer-backdrop" role="presentation" onClick={(event) => { if (event.target === event.currentTarget) closeDialog() }}><aside aria-label={`Member details for ${selected.member.name}`} aria-modal="true" className="admin-drawer" onKeyDown={handleDialogKeyDown} ref={dialogRef} role="dialog" tabIndex={-1}><div className="admin-section-heading"><div><div className="admin-eyebrow">MEMBER RECORD</div><h2>{selected.member.name}</h2></div><button aria-label="Close member details" className="admin-button" onClick={closeDialog} type="button">Close</button></div><p className="admin-muted">{selected.member.studentId} · {selected.member.email || 'No email'}</p>
         <section className="admin-card drawer-card"><h3>Cards</h3>{selected.cards.length === 0 ? <p className="admin-muted">No cards linked.</p> : <ul className="admin-card-list">{selected.cards.map((card) => <li key={card.id}><span><strong>{card.identifier}</strong><span className="admin-cell-subtitle">{card.status}</span></span>{card.status === 'ACTIVE' && <div className="admin-inline-actions"><button className="admin-button compact-admin-button" onClick={() => setReplacementCardId(card.id)} type="button">Replace</button><button className="admin-button compact-admin-button danger" onClick={() => void revokeCard(card)} type="button">Revoke</button></div>}</li>)}</ul>}
           <form className="admin-inline-actions admin-card-form" onSubmit={linkCard}><label>Link card<input required placeholder="Card identifier" value={cardIdentifier} onChange={(event) => setCardIdentifier(event.target.value)} /></label><button className="admin-button" onClick={() => setCapturingCard((current) => !current)} type="button">{capturingCard ? 'Cancel scan' : 'Scan card'}</button><button className="admin-button primary" type="submit">Link card</button></form>
           {capturingCard && <p className="admin-muted" role="status">Ready for card scan. Tap the card on the connected reader.</p>}

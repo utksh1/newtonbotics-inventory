@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { apiFetch, ApiError } from '../../api'
-import { AuthShell } from './Login'
+import { AuthShell, navigateForAccount } from './Login'
 
 type PendingProfile = {
-  user: { accountStatus: string; rejectionReason: string | null }
+  user: { accountStatus: string; role: string; memberId: string | null; rejectionReason: string | null }
 }
 
 export default function PendingApproval() {
@@ -18,7 +18,7 @@ export default function PendingApproval() {
       const profile = await apiFetch<PendingProfile>('/auth/me')
       setStatus(profile.user.accountStatus)
       setReason(profile.user.rejectionReason)
-      if (profile.user.accountStatus === 'ACTIVE') navigate('/profile', { replace: true })
+      if (profile.user.accountStatus === 'ACTIVE') navigateForAccount(profile.user.accountStatus, profile.user.role, navigate, undefined, profile.user.memberId)
       if (profile.user.accountStatus === 'ONBOARDING') navigate('/onboarding', { replace: true })
     } catch (cause) {
       setError(cause instanceof ApiError ? cause.message : 'Could not load your account status.')

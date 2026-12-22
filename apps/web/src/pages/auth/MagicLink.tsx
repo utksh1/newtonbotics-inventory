@@ -19,8 +19,8 @@ export default function MagicLink() {
     }
     if (submitted.current) return
     submitted.current = true
-    apiFetch<{ user: { accountStatus: string; role: string } }>('/auth/magic-link/redeem', { method: 'POST', body: JSON.stringify({ token }) })
-      .then(({ user }) => navigateForAccount(user.accountStatus, user.role, navigate))
+    apiFetch<{ user: { accountStatus: string; role: string; memberId: string | null } }>('/auth/magic-link/redeem', { method: 'POST', body: JSON.stringify({ token }) })
+      .then(({ user }) => navigateForAccount(user.accountStatus, user.role, navigate, undefined, user.memberId))
       .catch((cause: unknown) => setError(cause instanceof ApiError ? cause.message : 'Could not reach the server.'))
   }, [navigate, search])
 

@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { apiFetch } from '../../api'
+import '../../theme.css'
 
-type RedeemedInvite = { user: { role: string; accountStatus: string } }
+type RedeemedInvite = { user: { role: string; accountStatus: string; memberId: string | null } }
 
 export default function InviteAccept() {
   const [params] = useSearchParams()
@@ -30,7 +31,7 @@ export default function InviteAccept() {
         method: 'POST',
         body: JSON.stringify({ token, newPassword: password }),
       })
-      navigate(response.user.role === 'ADMIN' ? '/admin' : '/profile', { replace: true })
+      navigate(response.user.role === 'ADMIN' ? '/admin' : response.user.memberId ? '/my' : '/profile', { replace: true })
     } catch {
       setError('This invitation is invalid, expired, cancelled, or already used. Ask an administrator to resend it.')
     } finally {
@@ -40,8 +41,9 @@ export default function InviteAccept() {
 
   return (
     <main className="auth-page">
-      <Link className="auth-brand" to="/" aria-label="NewtonBotics home"><span className="brand-mark" aria-hidden="true">N</span><span>NewtonBotics<span className="brand-subtitle">LAB INVENTORY</span></span></Link>
-      <section className="auth-card">
+      <a className="skip-link" href="#auth-content">Skip to main content</a>
+      <Link className="auth-brand" to="/"><span className="brand-mark" aria-hidden="true">N</span><span>NewtonBotics<span className="brand-subtitle">LAB INVENTORY</span></span></Link>
+      <section className="auth-card" id="auth-content" tabIndex={-1}>
         <div className="eyebrow">ACCOUNT INVITATION</div>
         <h1>Set your password.</h1>
         <p className="auth-intro">Choose a password to activate your NewtonBotics account. Invitation links can be used once.</p>

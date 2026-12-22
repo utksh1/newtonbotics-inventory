@@ -3,12 +3,14 @@ import { Link, useNavigate } from 'react-router-dom'
 import { startRegistration } from '@simplewebauthn/browser'
 import { apiFetch, ApiError } from '../../api'
 import { unwrapPublicKeyOptions } from '../../auth/webauthn'
-import { AuthShell } from './Login'
+import { AuthShell, navigateForAccount } from './Login'
 
 type OnboardingProfile = {
   user: {
     name: string
     accountStatus: string
+    role: string
+    memberId: string | null
     pendingName: string | null
     pendingStudentId: string | null
   }
@@ -26,7 +28,7 @@ export default function Onboarding() {
     try {
       const profile = await apiFetch<OnboardingProfile>('/auth/me')
       if (profile.user.accountStatus === 'ACTIVE') {
-        navigate('/profile', { replace: true })
+        navigateForAccount(profile.user.accountStatus, profile.user.role, navigate, undefined, profile.user.memberId)
       } else if (profile.user.accountStatus === 'PENDING_APPROVAL') {
         navigate('/pending', { replace: true })
       } else if (profile.user.accountStatus !== 'ONBOARDING' && profile.user.accountStatus !== 'REJECTED') {

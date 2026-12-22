@@ -14,12 +14,18 @@ export function ThemeToggle() {
     localStorage.setItem('nb-theme', theme)
   }, [theme])
 
+  function toggleTheme() {
+    const root = document.documentElement
+    root.dataset.themeSwitching = 'true'
+    setTheme((value) => value === 'light' ? 'dark' : 'light')
+    window.setTimeout(() => { delete root.dataset.themeSwitching }, 200)
+  }
+
   return (
     <button
       className="theme-toggle"
       type="button"
-      aria-label={`Toggle theme, currently ${theme}`}
-      onClick={() => setTheme((value) => value === 'light' ? 'dark' : 'light')}
+      onClick={toggleTheme}
     >
       <span aria-hidden="true">{theme === 'light' ? '☾' : '☀'}</span>
       <span>{theme === 'light' ? 'Dark mode' : 'Light mode'}</span>

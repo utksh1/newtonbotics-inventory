@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { apiFetch } from '../../api'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { ApiError, apiFetch } from '../../api'
 
 type Category = { id: string; name: string; active: boolean }
 type Component = {
@@ -30,6 +30,14 @@ type ComponentForm = {
   lowStockThreshold: string
   consumptionThreshold: string
 }
+type StockBucket = 'available' | 'damaged' | 'other_unavailable'
+type StockMode = 'RECLASSIFY' | 'COUNT_CORRECTION'
+
+const stockBuckets: Array<{ value: StockBucket; label: string }> = [
+  { value: 'available', label: 'Available' },
+  { value: 'damaged', label: 'Damaged' },
+  { value: 'other_unavailable', label: 'Other unavailable' },
+]
 
 const emptyComponent: ComponentForm = {
   categoryId: '', name: '', unit: 'pieces', trackingMode: 'RETURNABLE', storageType: 'OPEN',
@@ -172,6 +180,18 @@ function InventoryRow({ categories, component, onToggle, onChanged, onError, onM
 }) {
   const [quantity, setQuantity] = useState('1')
   const [reason, setReason] = useState('')
+  const [receiving, setReceiving] = useState(false)
+  // One key per receive payload, kept until the server gives a definitive answer, so a
+  // double-click or a retry after a network blip is replayed instead of recorded twice.
+  const receiveKey = useRef<{ payload: string; key: string } | null>(null)
+  const [stockMode, setStockMode] = useState<StockMode>('RECLASSIFY')
+  const [fromBucket, setFromBucket] = useState<StockBucket>('available')
+  const [toBucket, setToBucket] = useState<StockBucket>('damaged')
+  const [correctionBucket, setCorrectionBucket] = useState<StockBucket>('available')
+  const [signedDelta, setSignedDelta] = useState('1')
+  const [adjustReason, setAdjustReason] = useState('')
+  const [adjusting, setAdjusting] = useState(false)
+  const adjustmentKey = useRef<{ payload: string; key: string } | null>(null)
   const [image, setImage] = useState<File | null>(null)
   const [edit, setEdit] = useState({
     categoryId: component.categoryId,
@@ -220,16 +240,54 @@ function InventoryRow({ categories, component, onToggle, onChanged, onError, onM
 
   async function receiveStock(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (receiving) return
+    const payload = `${quantity}|${reason}`
+    if (receiveKey.current?.payload !== payload) receiveKey.current = { payload, key: crypto.randomUUID() }
+    const idempotencyKey = receiveKey.current.key
+    setReceiving(true)
     try {
       await apiFetch('/admin/stock-adjustments', {
         method: 'POST',
-        body: JSON.stringify({ mode: 'RECEIVE', componentId: component.id, quantity: Number(quantity), reason, idempotencyKey: crypto.randomUUID() }),
+        body: JSON.stringify({ mode: 'RECEIVE', componentId: component.id, quantity: Number(quantity), reason, idempotencyKey }),
       })
+      receiveKey.current = null
       setReason('')
       onMessage(`Stock received for ${component.name}.`)
       await onChanged()
-    } catch {
+    } catch (error) {
+      // A 4xx is a definitive rejection; anything else may have reached the server, so keep the key.
+      if (error instanceof ApiError && error.status < 500) receiveKey.current = null
       onError(`Stock could not be received for ${component.name}. Add a reason and a positive quantity.`)
+    } finally {
+      setReceiving(false)
+    }
+  }
+
+  async function adjustStock(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (adjusting) return
+    const adjustment = stockMode === 'RECLASSIFY'
+      ? { mode: 'RECLASSIFY' as const, componentId: component.id, fromBucket, toBucket, quantity: Number(signedDelta), reason: adjustReason }
+      : { mode: 'COUNT_CORRECTION' as const, componentId: component.id, bucket: correctionBucket, signedDelta: Number(signedDelta), reason: adjustReason }
+    const payload = JSON.stringify(adjustment)
+    if (adjustmentKey.current?.payload !== payload) {
+      adjustmentKey.current = { payload, key: crypto.randomUUID() }
+    }
+    setAdjusting(true)
+    try {
+      await apiFetch('/admin/stock-adjustments', {
+        method: 'POST',
+        body: JSON.stringify({ ...adjustment, idempotencyKey: adjustmentKey.current.key }),
+      })
+      adjustmentKey.current = null
+      setAdjustReason('')
+      onMessage(stockMode === 'RECLASSIFY' ? `Stock reclassified for ${component.name}.` : `Stock count corrected for ${component.name}.`)
+      await onChanged()
+    } catch (error) {
+      if (error instanceof ApiError && error.status < 500) adjustmentKey.current = null
+      onError(error instanceof ApiError ? error.message : `Stock could not be adjusted for ${component.name}.`)
+    } finally {
+      setAdjusting(false)
     }
   }
 
@@ -277,7 +335,20 @@ function InventoryRow({ categories, component, onToggle, onChanged, onError, onM
         <div className="admin-form-row"><label>Low stock threshold<input min="0" type="number" value={edit.lowStockThreshold} onChange={(event) => setEdit({ ...edit, lowStockThreshold: event.target.value })} /></label>{edit.trackingMode === 'CONSUMABLE' && <label>Use estimate quantity<input min="1" required type="number" value={edit.consumptionThreshold} onChange={(event) => setEdit({ ...edit, consumptionThreshold: event.target.value })} /></label>}</div>
         <button className="admin-button primary" type="submit">Save component</button>
       </form></details>
-      <form className="admin-mini-form" onSubmit={receiveStock}><input aria-label={`Quantity received for ${component.name}`} min="1" type="number" value={quantity} onChange={(event) => setQuantity(event.target.value)} /><input aria-label={`Reason for ${component.name}`} placeholder="Reason" required value={reason} onChange={(event) => setReason(event.target.value)} /><button className="admin-button compact-admin-button" type="submit">Receive</button></form>
+      <form className="admin-mini-form" onSubmit={receiveStock}><input aria-label={`Quantity received for ${component.name}`} min="1" type="number" value={quantity} onChange={(event) => setQuantity(event.target.value)} /><input aria-label={`Reason for ${component.name}`} placeholder="Reason" required value={reason} onChange={(event) => setReason(event.target.value)} /><button className="admin-button compact-admin-button" disabled={receiving} type="submit">Receive</button></form>
+      <details className="admin-edit-details stock-adjust-details"><summary>Reclassify or correct count</summary><form className="admin-form admin-edit-form" onSubmit={adjustStock}>
+        <label>Adjustment type<select value={stockMode} onChange={(event) => setStockMode(event.target.value as StockMode)}><option value="RECLASSIFY">Move stock between buckets</option><option value="COUNT_CORRECTION">Correct a physical count</option></select></label>
+        {stockMode === 'RECLASSIFY' ? <>
+          <div className="admin-form-row"><label>Move from<select value={fromBucket} onChange={(event) => { const next = event.target.value as StockBucket; setFromBucket(next); if (next === toBucket) setToBucket(stockBuckets.find((bucket) => bucket.value !== next)!.value) }}>{stockBuckets.map((bucket) => <option key={bucket.value} value={bucket.value}>{bucket.label}</option>)}</select></label><label>Move to<select value={toBucket} onChange={(event) => setToBucket(event.target.value as StockBucket)}>{stockBuckets.map((bucket) => <option disabled={bucket.value === fromBucket} key={bucket.value} value={bucket.value}>{bucket.label}</option>)}</select></label></div>
+          <label>Quantity<input min="1" required type="number" value={signedDelta} onChange={(event) => setSignedDelta(event.target.value)} /></label>
+          <p className="admin-muted">Moves stock without changing the owned total. Borrowed stock can’t be reclassified here.</p>
+        </> : <>
+          <div className="admin-form-row"><label>Bucket<select value={correctionBucket} onChange={(event) => setCorrectionBucket(event.target.value as StockBucket)}>{stockBuckets.map((bucket) => <option key={bucket.value} value={bucket.value}>{bucket.label}</option>)}</select></label><label>Signed change<input required step="1" type="number" value={signedDelta} onChange={(event) => setSignedDelta(event.target.value)} /></label></div>
+          <p className="admin-muted">Enter a positive or negative change. Owned stock changes by the same amount; borrowed stock is not editable.</p>
+        </>}
+        <label>Reason<textarea required maxLength={500} value={adjustReason} onChange={(event) => setAdjustReason(event.target.value)} /></label>
+        <button className="admin-button primary" disabled={adjusting} type="submit">{adjusting ? 'Saving…' : stockMode === 'RECLASSIFY' ? 'Reclassify stock' : 'Save count correction'}</button>
+      </form></details>
       <form className="admin-mini-form" onSubmit={uploadImage}><label className="admin-file-label">Photo<input accept="image/png,image/jpeg,image/webp" aria-label={`Photo for ${component.name}`} type="file" onChange={(event) => setImage(event.target.files?.[0] ?? null)} /></label><button className="admin-button compact-admin-button" disabled={!image} type="submit">Upload</button>{component.hasImage && <button className="admin-button compact-admin-button danger" onClick={deleteImage} type="button">Remove photo</button>}</form>
     </div></td>
   </tr>
