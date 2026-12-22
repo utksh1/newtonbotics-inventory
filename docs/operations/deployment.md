@@ -19,6 +19,8 @@ Production deployment is **blocked** until the fields below have named values an
 
 ## Deployment procedure
 
+> **Docker option:** a self-hosted VM can run the whole stack (Caddy with automatic HTTPS, API, PostgreSQL, Redis) from `compose.prod.yaml`; see [`docker.md`](docker.md). The steps below describe a manual or managed-provider deployment.
+
 1. Build the production SPA and API from the release commit:
 
    ```sh
@@ -37,7 +39,7 @@ Production deployment is **blocked** until the fields below have named values an
    PORT=<provider-assigned-port>
    DATABASE_URL=<private-managed-postgresql-url>
    REDIS_URL=<private-managed-redis-url>
-   SESSION_SECRET=<random-secret-generated-for-this-environment>
+   TRUST_PROXY_HEADERS=<true only if a trusted reverse proxy fronts the API, otherwise false>
    GOOGLE_CLIENT_ID=<production-client-id>
    GOOGLE_CLIENT_SECRET=<production-client-secret>
    SMTP_HOST=smtp.gmail.com

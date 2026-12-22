@@ -1,0 +1,16 @@
+# Reverse proxy with automatic HTTPS. DOMAIN comes from the environment (see compose.prod.yaml).
+# - A public hostname: Caddy obtains and renews a Let's Encrypt certificate (ports 80 and 443
+#   must be reachable from the internet).
+# - `localhost`: Caddy issues a certificate from its own internal CA, for local testing.
+{$DOMAIN} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	reverse_proxy api:3000
+}
