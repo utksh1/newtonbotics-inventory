@@ -3,6 +3,13 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "scripts": { "test:e2e": "playwright test" },
-  "devDependencies": { "@playwright/test": "^1.57.0" }
+  "scripts": {
+    "test:e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.57.0",
+    "@types/pg": "^8.23.1",
+    "pg": "^8.23.1",
+    "redis": "^6.4.0"
+  }
 }

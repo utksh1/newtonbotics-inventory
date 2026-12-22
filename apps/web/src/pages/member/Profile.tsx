@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { startRegistration } from '@simplewebauthn/browser'
 import { Link } from 'react-router-dom'
 import { apiFetch, ApiError } from '../../api'
+import { unwrapPublicKeyOptions } from '../../auth/webauthn'
 import { AuthShell } from '../auth/Login'
 
 type ProfileData = {
@@ -41,7 +42,7 @@ export default function Profile() {
         body: JSON.stringify({ label: 'This device' }),
       })
       const credential = await startRegistration({
-        optionsJSON: start.challenge as Parameters<typeof startRegistration>[0]['optionsJSON'],
+        optionsJSON: unwrapPublicKeyOptions(start.challenge) as Parameters<typeof startRegistration>[0]['optionsJSON'],
       })
       await apiFetch('/auth/passkey/register/finish', {
         method: 'POST',

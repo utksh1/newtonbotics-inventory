@@ -2,6 +2,7 @@ import { useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { startAuthentication } from '@simplewebauthn/browser'
 import { apiFetch, ApiError } from '../../api'
+import { unwrapPublicKeyOptions } from '../../auth/webauthn'
 
 export default function Login() {
   const navigate = useNavigate()
@@ -42,7 +43,7 @@ export default function Login() {
         body: JSON.stringify({ email }),
       })
       const credential = await startAuthentication({
-        optionsJSON: start.challenge as Parameters<typeof startAuthentication>[0]['optionsJSON'],
+        optionsJSON: unwrapPublicKeyOptions(start.challenge) as Parameters<typeof startAuthentication>[0]['optionsJSON'],
       })
       await apiFetch('/auth/passkey/login/finish', {
         method: 'POST',
