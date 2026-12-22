@@ -1,13 +1,17 @@
-use std::{env, net::SocketAddr};
+use std::{env, net::SocketAddr, path::PathBuf};
 
 #[derive(Clone, Debug)]
 pub struct Config {
     pub database_url: String,
     pub redis_url: String,
-    pub session_secret: String,
     pub app_base_url: String,
     pub app_env: String,
     pub port: u16,
+    /// Directory holding the built web app (`index.html` and assets).
+    pub static_dir: PathBuf,
+    /// Trust the proxy's `X-Forwarded-For` for the client address (rate limits). Only enable
+    /// when every request really arrives through a proxy that sets it.
+    pub trust_proxy_headers: bool,
     pub google_client_id: String,
     pub google_client_secret: String,
     pub smtp_host: String,
@@ -25,8 +29,10 @@ pub enum ConfigError {
     InvalidSmtpPort,
     #[error("APP_ENV must be development, production, or test")]
     InvalidAppEnv,
-    #[error("SESSION_SECRET must be set outside development")]
-    MissingSessionSecret,
+    #[error("TRUST_PROXY_HEADERS must be true or false")]
+    InvalidTrustProxy,
+    #[error("APP_BASE_URL is https but APP_ENV is not production; set APP_ENV=production")]
+    InsecureEnvironment,
 }
 
 impl Config {
@@ -35,10 +41,18 @@ impl Config {
         if !matches!(app_env.as_str(), "development" | "production" | "test") {
             return Err(ConfigError::InvalidAppEnv);
         }
-        let session_secret = env::var("SESSION_SECRET").unwrap_or_default();
-        if app_env != "development" && session_secret.is_empty() {
-            return Err(ConfigError::MissingSessionSecret);
+        let app_base_url =
+            env::var("APP_BASE_URL").unwrap_or_else(|_| "http://localhost:5173".into());
+        // An unset APP_ENV defaults to development, which enables the dev-only simulate-tap
+        // route and drops the Secure cookie flag. A hosted https site must never run that way.
+        if app_base_url.starts_with("https://") && app_env != "production" {
+            return Err(ConfigError::InsecureEnvironment);
         }
+        let trust_proxy_headers = match env::var("TRUST_PROXY_HEADERS").as_deref() {
+            Err(_) | Ok("") | Ok("false") => false,
+            Ok("true") => true,
+            Ok(_) => return Err(ConfigError::InvalidTrustProxy),
+        };
         let port = env::var("PORT")
             .unwrap_or_else(|_| "3000".into())
             .parse()
@@ -51,15 +65,13 @@ impl Config {
             database_url: env::var("DATABASE_URL")
                 .unwrap_or_else(|_| "postgres://newton:newton@127.0.0.1:5432/newtonbotics".into()),
             redis_url: env::var("REDIS_URL").unwrap_or_else(|_| "redis://127.0.0.1:6379".into()),
-            session_secret: if session_secret.is_empty() {
-                "development-only-change-this-session-secret-before-deploying".into()
-            } else {
-                session_secret
-            },
-            app_base_url: env::var("APP_BASE_URL")
-                .unwrap_or_else(|_| "http://localhost:5173".into()),
+            app_base_url,
             app_env,
             port,
+            static_dir: env::var("STATIC_DIR")
+                .map(PathBuf::from)
+                .unwrap_or_else(|_| PathBuf::from("apps/web/dist")),
+            trust_proxy_headers,
             google_client_id: env::var("GOOGLE_CLIENT_ID").unwrap_or_default(),
             google_client_secret: env::var("GOOGLE_CLIENT_SECRET").unwrap_or_default(),
             smtp_host: env::var("SMTP_HOST").unwrap_or_else(|_| "smtp.gmail.com".into()),

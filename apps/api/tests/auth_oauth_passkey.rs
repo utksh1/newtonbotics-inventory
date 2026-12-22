@@ -73,8 +73,21 @@ async fn google_rejects_unverified_email_and_oauth_state_is_single_use() {
         .map(|(_, value)| value.to_string())
         .unwrap();
     let callback_path = format!("/api/auth/google/callback?code=test-code&state={state}");
-    assert_eq!(app.get(&callback_path).await.status(), 403);
-    assert_eq!(app.get(&callback_path).await.status(), 400);
+    let binding = start.cookie("nb_oauth_state");
+    let unverified = app.get_with_cookie(&callback_path, &binding).await;
+    assert_eq!(unverified.status(), 302);
+    assert!(
+        unverified
+            .location()
+            .ends_with("/login?oauthError=EMAIL_UNVERIFIED")
+    );
+    let replay = app.get_with_cookie(&callback_path, &binding).await;
+    assert_eq!(replay.status(), 302);
+    assert!(
+        replay
+            .location()
+            .ends_with("/login?oauthError=INVALID_TOKEN")
+    );
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM user_accounts WHERE email = $1")
         .bind("ada-unverified@club.edu")
         .fetch_one(&app.pool)

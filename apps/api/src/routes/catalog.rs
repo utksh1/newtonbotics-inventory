@@ -319,7 +319,7 @@ async fn my_history(State(state): State<AppState>, headers: HeaderMap) -> Respon
 
 async fn history_value(pool: &PgPool, member_id: Uuid) -> Result<Value, AppError> {
     let checkouts: Vec<HistoryCheckoutRow> = sqlx::query_as(
-        "SELECT id, reference, due_at, created_at FROM checkouts WHERE member_id = $1 AND status = 'CLOSED' ORDER BY created_at DESC, id",
+        "SELECT id, reference, due_at, created_at FROM checkouts WHERE member_id = $1 AND status = 'CLOSED' ORDER BY created_at DESC, id LIMIT 500",
     )
     .bind(member_id)
     .fetch_all(pool)
@@ -354,7 +354,7 @@ async fn history_value(pool: &PgPool, member_id: Uuid) -> Result<Value, AppError
     }
 
     let requests: Vec<HistoryRequestRow> = sqlx::query_as(
-        "SELECT id, reference, status::text, rejection_reason, created_at, decided_at FROM requests WHERE member_id = $1 ORDER BY created_at DESC, id",
+        "SELECT id, reference, status::text, rejection_reason, created_at, decided_at FROM requests WHERE member_id = $1 ORDER BY created_at DESC, id LIMIT 500",
     )
     .bind(member_id)
     .fetch_all(pool)
@@ -381,7 +381,7 @@ async fn history_value(pool: &PgPool, member_id: Uuid) -> Result<Value, AppError
     }
 
     let consumptions: Vec<ConsumptionRow> = sqlx::query_as(
-        "SELECT ce.id, ce.reference, c.name, ce.quantity, ce.unit, ce.created_at FROM consumption_entries ce JOIN components c ON c.id = ce.component_id WHERE ce.member_id = $1 ORDER BY ce.created_at DESC, ce.id",
+        "SELECT ce.id, ce.reference, c.name, ce.quantity, ce.unit, ce.created_at FROM consumption_entries ce JOIN components c ON c.id = ce.component_id WHERE ce.member_id = $1 ORDER BY ce.created_at DESC, ce.id LIMIT 500",
     )
     .bind(member_id)
     .fetch_all(pool)
@@ -389,7 +389,7 @@ async fn history_value(pool: &PgPool, member_id: Uuid) -> Result<Value, AppError
     .map_err(db_error)?;
     let issues: Vec<IssueRow> = sqlx::query_as(
         "SELECT ir.id, c.name, ir.description, ir.status::text, ir.resolution_notes, ir.created_at, ir.updated_at \
-         FROM issue_reports ir JOIN components c ON c.id = ir.component_id WHERE ir.member_id = $1 ORDER BY ir.created_at DESC, ir.id",
+         FROM issue_reports ir JOIN components c ON c.id = ir.component_id WHERE ir.member_id = $1 ORDER BY ir.created_at DESC, ir.id LIMIT 500",
     )
     .bind(member_id)
     .fetch_all(pool)

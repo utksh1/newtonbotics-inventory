@@ -196,9 +196,11 @@ pub(crate) async fn register_finish(
 
 pub(crate) async fn login_start(
     State(state): State<AppState>,
+    ip: crate::auth::throttle::ClientIp,
     body: Result<Json<AuthenticationStartBody>, JsonRejection>,
 ) -> Result<Json<Value>, AppError> {
     let Json(body) = body.map_err(|_| validation("Invalid request body"))?;
+    crate::auth::throttle::enforce(&state, &ip, "passkey-login-ip", None, 0).await?;
     let (challenge, auth_state) = if let Some(email) = body.email {
         let email = email.trim().to_lowercase();
         state

@@ -166,6 +166,19 @@ async fn update_category(
         return Err(validation("Provide a category name or active value"));
     }
     let mut tx = state.pool.begin().await.map_err(db_error)?;
+    // Same order as update_component (components, then category) so concurrent admin edits
+    // cannot deadlock; the component locks also serialise against checkouts and requests.
+    let category_components: Vec<Uuid> = if body.active == Some(false) {
+        sqlx::query_scalar(
+            "SELECT id FROM components WHERE category_id = $1 ORDER BY id FOR UPDATE",
+        )
+        .bind(category_id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db_error)?
+    } else {
+        Vec::new()
+    };
     let current: Option<(String, bool)> =
         sqlx::query_as("SELECT name, active FROM categories WHERE id = $1 FOR UPDATE")
             .bind(category_id)
@@ -180,6 +193,14 @@ async fn update_category(
         None => current_name,
     };
     let active = body.active.unwrap_or(current_active);
+    if current_active
+        && !active
+        && component_has_open_activity(&mut tx, &category_components).await?
+    {
+        return Err(state_conflict(
+            "Category cannot be deactivated while its components have loans or pending requests/returns",
+        ));
+    }
     let row: (Uuid, String, bool) = sqlx::query_as(
         "UPDATE categories SET name = $2, active = $3 WHERE id = $1 \
          RETURNING id, name, active",
@@ -405,8 +426,8 @@ async fn update_component(
         Some(value) => validate_name(&value, "Unit", 40)?,
         None => old_unit,
     };
-    let tracking_mode = body.tracking_mode.unwrap_or(old_tracking);
-    let storage_type = body.storage_type.unwrap_or(old_storage);
+    let tracking_mode = body.tracking_mode.unwrap_or_else(|| old_tracking.clone());
+    let storage_type = body.storage_type.unwrap_or_else(|| old_storage.clone());
     let consumption_threshold = body.consumption_threshold.or(old_consumption);
     let low_stock_threshold = body.low_stock_threshold.unwrap_or(old_low);
     let active = body.active.unwrap_or(old_active);
@@ -427,9 +448,18 @@ async fn update_component(
             "Active components must belong to an active category",
         ));
     }
-    if old_active && !active && component_has_open_activity(&mut tx, component_id).await? {
+    let component_ids = [component_id];
+    if old_active && !active && component_has_open_activity(&mut tx, &component_ids).await? {
         return Err(state_conflict(
             "Component cannot be deactivated while loans or pending requests/returns remain",
+        ));
+    }
+    // Open returns, locked returns and handovers each require a specific storage type and
+    // tracking mode, so changing either one under live activity would strand that work.
+    let type_changed = tracking_mode != old_tracking || storage_type != old_storage;
+    if type_changed && component_has_open_activity(&mut tx, &component_ids).await? {
+        return Err(state_conflict(
+            "Storage type and tracking mode cannot change while loans or pending requests/returns remain",
         ));
     }
     sqlx::query(
@@ -536,19 +566,19 @@ async fn stock_adjustment(
 
 async fn component_has_open_activity(
     tx: &mut Transaction<'_, Postgres>,
-    component_id: Uuid,
+    component_ids: &[Uuid],
 ) -> Result<bool, AppError> {
     sqlx::query_scalar(
         "SELECT \
          EXISTS (SELECT 1 FROM checkout_items ci JOIN checkouts c ON c.id = ci.checkout_id \
-                 WHERE ci.component_id = $1 AND c.status = 'OPEN' \
+                 WHERE ci.component_id = ANY($1) AND c.status = 'OPEN' \
                  AND ci.checked_out_quantity > ci.returned_working_quantity + ci.returned_damaged_quantity + ci.written_off_quantity) \
          OR EXISTS (SELECT 1 FROM request_items ri JOIN requests r ON r.id = ri.request_id \
-                    WHERE ri.component_id = $1 AND r.status = 'PENDING') \
+                    WHERE ri.component_id = ANY($1) AND r.status = 'PENDING') \
          OR EXISTS (SELECT 1 FROM return_entries re JOIN checkout_items ci ON ci.id = re.checkout_item_id \
-                    WHERE ci.component_id = $1 AND re.status = 'PENDING')",
+                    WHERE ci.component_id = ANY($1) AND re.status = 'PENDING')",
     )
-    .bind(component_id)
+    .bind(component_ids)
     .fetch_one(&mut **tx)
     .await
     .map_err(db_error)

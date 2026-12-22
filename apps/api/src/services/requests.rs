@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use crate::{
     error::AppError,
-    services::{checkout, idempotency},
+    services::{checkout, idempotency, members},
 };
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -95,6 +95,7 @@ pub async fn request_locked_items(
     {
         return Ok(receipt);
     }
+    members::require_active_member_locked(tx, member_id).await?;
     validate_lines(&lines)?;
     if checkout::has_overdue_loans(tx, member_id).await? {
         return Err(overdue_block());
@@ -234,6 +235,17 @@ pub async fn confirm_handover(
         idempotency::replay::<HandoverReceipt>(tx, &scope, idempotency_key, &options).await?
     {
         return Ok(receipt);
+    }
+    // Lock order is member, then request (as in deactivate_member), so the requester is read
+    // first without a lock and the request is then re-read under its own lock.
+    let requester: Option<Uuid> =
+        sqlx::query_scalar("SELECT member_id FROM requests WHERE id = $1")
+            .bind(request_id)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(db_error)?;
+    if let Some(requester) = requester {
+        members::require_active_member_locked(tx, requester).await?;
     }
     let request: Option<(String, Uuid, String)> = sqlx::query_as(
         "SELECT reference, member_id, status::text FROM requests WHERE id = $1 FOR UPDATE",
@@ -501,7 +513,7 @@ pub async fn member_requests(
     let requests: Vec<RequestSummaryRow> = sqlx::query_as(
         "SELECT r.id, r.reference, r.member_id, m.name, r.status::text, r.rejection_reason, r.created_at, r.decided_at, r.linked_checkout_id, ch.reference \
          FROM requests r JOIN members m ON m.id = r.member_id LEFT JOIN checkouts ch ON ch.id = r.linked_checkout_id \
-         WHERE r.member_id = $1 ORDER BY r.created_at DESC, r.id",
+         WHERE r.member_id = $1 ORDER BY r.created_at DESC, r.id LIMIT 500",
     )
     .bind(member_id)
     .fetch_all(pool)
@@ -535,7 +547,7 @@ pub async fn admin_requests(pool: &PgPool) -> Result<serde_json::Value, AppError
     let requests: Vec<RequestSummaryRow> = sqlx::query_as(
         "SELECT r.id, r.reference, r.member_id, m.name, r.status::text, r.rejection_reason, r.created_at, r.decided_at, r.linked_checkout_id, ch.reference \
          FROM requests r JOIN members m ON m.id = r.member_id LEFT JOIN checkouts ch ON ch.id = r.linked_checkout_id \
-         ORDER BY (r.status = 'PENDING') DESC, r.created_at DESC, r.id",
+         ORDER BY (r.status = 'PENDING') DESC, r.created_at DESC, r.id LIMIT 1000",
     )
     .fetch_all(pool)
     .await

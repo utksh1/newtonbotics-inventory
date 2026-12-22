@@ -13,8 +13,9 @@ use uuid::Uuid;
 use crate::{
     AppState,
     auth::{
-        password::{hash_password, verify_password},
+        password::{hash_password_async, verify_password_constant_time},
         sessions::{require_active_auth, require_auth},
+        throttle::{ClientIp, enforce},
         tokens::{generate_opaque_token, hash_token},
     },
     error::AppError,
@@ -71,7 +72,15 @@ struct OAuthCallbackQuery {
     error: Option<String>,
 }
 
-async fn google_start(State(state): State<AppState>) -> Result<Response, AppError> {
+/// Cookie that ties an OAuth round trip to the browser that started it (login-CSRF defence).
+const OAUTH_BINDING_COOKIE: &str = "nb_oauth_state";
+
+fn oauth_binding(raw_state: &str) -> String {
+    hash_token(raw_state)
+}
+
+async fn google_start(State(state): State<AppState>, ip: ClientIp) -> Result<Response, AppError> {
+    enforce(&state, &ip, "google-start", None, 0).await?;
     let (raw_state, _) = generate_opaque_token();
     let (challenge, verifier) = crate::auth::oauth::create_pkce_pair();
     let (nonce, _) = generate_opaque_token();
@@ -95,12 +104,40 @@ async fn google_start(State(state): State<AppState>) -> Result<Response, AppErro
     response
         .headers_mut()
         .insert(header::LOCATION, header_value(&authorization_url)?);
+    let secure = if state.config.app_env == "production" {
+        "; Secure"
+    } else {
+        ""
+    };
+    response.headers_mut().append(
+        header::SET_COOKIE,
+        header_value(&format!(
+            "{OAUTH_BINDING_COOKIE}={}; Path=/api/auth/google; HttpOnly; SameSite=Lax; Max-Age=600{secure}",
+            oauth_binding(&raw_state)
+        ))?,
+    );
     Ok(response)
+}
+
+fn clear_oauth_binding_cookie() -> &'static str {
+    "nb_oauth_state=; Path=/api/auth/google; HttpOnly; SameSite=Lax; Max-Age=0"
 }
 
 async fn google_callback(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Query(query): Query<OAuthCallbackQuery>,
+) -> Result<Response, AppError> {
+    match finish_google_callback(&state, &headers, query).await {
+        Ok(response) => Ok(response),
+        Err(error) => google_error_redirect(&state, error.code),
+    }
+}
+
+async fn finish_google_callback(
+    state: &AppState,
+    headers: &HeaderMap,
+    query: OAuthCallbackQuery,
 ) -> Result<Response, AppError> {
     if query.error.is_some() {
         return Err(AppError::new(
@@ -123,6 +160,15 @@ async fn google_callback(
             "Google authorization code is missing",
         )
     })?;
+    let bound = crate::auth::sessions::cookie_value(headers, OAUTH_BINDING_COOKIE)
+        .is_some_and(|value| value == oauth_binding(&raw_state));
+    if !bound {
+        return Err(AppError::new(
+            StatusCode::BAD_REQUEST,
+            "INVALID_TOKEN",
+            "Google sign-in must finish in the browser that started it",
+        ));
+    }
     let ceremony: OAuthState = state
         .redis
         .take_ephemeral_json(&format!("oauth:{raw_state}"))
@@ -147,10 +193,12 @@ async fn google_callback(
         ));
     }
     let email = normalize_email(&google_user.email)?;
-    let user_id = link_google_account(&state, &google_user.sub, &email, &google_user.name).await?;
-    let (user, cookie) = create_session(&state, user_id).await?;
+    let user_id = link_google_account(state, &google_user.sub, &email, &google_user.name).await?;
+    let (user, cookie) = create_session(state, user_id).await?;
     let destination = match user.account_status.as_str() {
-        "ACTIVE" => "/my",
+        "ACTIVE" if user.role == "ADMIN" => "/admin",
+        "ACTIVE" if user.member_id.is_some() => "/my",
+        "ACTIVE" => "/profile",
         "PENDING_APPROVAL" => "/pending",
         _ => "/onboarding",
     };
@@ -162,6 +210,32 @@ async fn google_callback(
     response
         .headers_mut()
         .insert(header::SET_COOKIE, header_value(&cookie)?);
+    response.headers_mut().append(
+        header::SET_COOKIE,
+        HeaderValue::from_static(clear_oauth_binding_cookie()),
+    );
+    Ok(response)
+}
+
+fn google_error_redirect(state: &AppState, error_code: &str) -> Result<Response, AppError> {
+    let public_code = match error_code {
+        "OAUTH_DENIED" | "EMAIL_UNVERIFIED" | "ACCOUNT_PENDING" | "STATE_CONFLICT"
+        | "INVALID_TOKEN" => error_code,
+        _ => "OAUTH_FAILED",
+    };
+    let location = format!(
+        "{}/login?oauthError={public_code}",
+        state.config.app_base_url.trim_end_matches('/')
+    );
+    let mut response = Response::new(axum::body::Body::empty());
+    *response.status_mut() = StatusCode::FOUND;
+    response
+        .headers_mut()
+        .insert(header::LOCATION, header_value(&location)?);
+    response.headers_mut().append(
+        header::SET_COOKIE,
+        HeaderValue::from_static(clear_oauth_binding_cookie()),
+    );
     Ok(response)
 }
 
@@ -298,6 +372,12 @@ struct TokenBody {
 }
 
 #[derive(Deserialize)]
+struct VerifyEmailBody {
+    token: String,
+    password: Option<String>,
+}
+
+#[derive(Deserialize)]
 struct LoginBody {
     email: String,
     password: String,
@@ -357,12 +437,14 @@ type UserRow = (
 
 async fn register(
     State(state): State<AppState>,
+    ip: ClientIp,
     body: Result<Json<RegisterBody>, JsonRejection>,
 ) -> Result<impl axum::response::IntoResponse, AppError> {
     let Json(body) = body.map_err(|_| validation("Invalid request body"))?;
     let email = normalize_email(&body.email)?;
+    enforce(&state, &ip, "register", Some(&email), 10).await?;
     validate_password(&body.password)?;
-    let password_hash = hash_password(&body.password)?;
+    let password_hash = hash_password_async(&body.password).await?;
     let (raw_token, token_hash) = generate_opaque_token();
 
     let mut tx = state.pool.begin().await.map_err(db_unavailable)?;
@@ -377,61 +459,79 @@ async fn register(
     let user_id = match existing {
         None => {
             let id = Uuid::new_v4();
-            let inserted = sqlx::query_scalar::<_, Uuid>(
-                "INSERT INTO user_accounts (id, email, email_verified, name, role, account_status, password_hash) \
-                 VALUES ($1, $2, false, '', 'MEMBER', 'UNVERIFIED', $3) \
+            sqlx::query_scalar::<_, Uuid>(
+                "INSERT INTO user_accounts (id, email, email_verified, name, role, account_status) \
+                 VALUES ($1, $2, false, '', 'MEMBER', 'UNVERIFIED') \
                  ON CONFLICT (email) DO NOTHING RETURNING id",
             )
             .bind(id)
             .bind(&email)
-            .bind(password_hash)
             .fetch_optional(&mut *tx)
             .await
-            .map_err(db_unavailable)?;
-            inserted
+            .map_err(db_unavailable)?
         }
-        Some((id, status, false)) if status == "UNVERIFIED" => {
-            sqlx::query(
-                "UPDATE user_accounts SET password_hash = $2, updated_at = now() WHERE id = $1",
-            )
-            .bind(id)
-            .bind(password_hash)
-            .execute(&mut *tx)
-            .await
-            .map_err(db_unavailable)?;
-            Some(id)
-        }
+        Some((id, status, false)) if status == "UNVERIFIED" => Some(id),
         _ => None,
     };
 
     if let Some(user_id) = user_id {
-        insert_auth_token(&mut tx, &email, Some(user_id), "EMAIL_VERIFY", &token_hash).await?;
+        sqlx::query(
+            "INSERT INTO auth_tokens (id, purpose, email, user_id, token_hash, expires_at, password_hash) \
+             VALUES ($1, 'EMAIL_VERIFY', $2, $3, $4, now() + interval '15 minutes', $5)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(&email)
+        .bind(user_id)
+        .bind(&token_hash)
+        .bind(&password_hash)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_unavailable)?;
     }
     tx.commit().await.map_err(db_unavailable)?;
 
     if user_id.is_some() {
-        send_token_email(
+        queue_token_email(
             &state,
             &email,
             "Verify your NewtonBotics account",
             "/verify-email?token=",
             &raw_token,
             "Verify your email address",
-        )
-        .await?;
+        );
     }
     Ok((StatusCode::CREATED, Json(json!({ "ok": true }))))
 }
 
 async fn verify_email(
     State(state): State<AppState>,
-    body: Result<Json<TokenBody>, JsonRejection>,
+    ip: ClientIp,
+    body: Result<Json<VerifyEmailBody>, JsonRejection>,
 ) -> Result<impl axum::response::IntoResponse, AppError> {
     let Json(body) = body.map_err(|_| validation("Invalid request body"))?;
+    enforce(&state, &ip, "verify-email", None, 0).await?;
     let token_hash = hash_token(&body.token);
     let mut tx = state.pool.begin().await.map_err(db_unavailable)?;
     let (token_id, email, user_id) = lock_token(&mut tx, &token_hash, "EMAIL_VERIFY").await?;
     let user_id = user_id.ok_or_else(invalid_token)?;
+    let bound_hash: Option<String> =
+        sqlx::query_scalar("SELECT password_hash FROM auth_tokens WHERE id = $1")
+            .bind(token_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db_unavailable)?;
+    if let Some(bound) = bound_hash.as_deref() {
+        let Some(password) = body.password.as_deref() else {
+            return Err(AppError::new(
+                StatusCode::BAD_REQUEST,
+                "PASSWORD_REQUIRED",
+                "Enter the password you chose when registering",
+            ));
+        };
+        if !verify_password_constant_time(password, Some(bound)).await {
+            return Err(invalid_credentials());
+        }
+    }
     let account = sqlx::query_as::<_, (String, Option<Uuid>)>(
         "SELECT account_status::text, member_id FROM user_accounts WHERE id = $1 FOR UPDATE",
     )
@@ -453,6 +553,11 @@ async fn verify_email(
     .await
     .map_err(db_unavailable)?;
     let member_id = account.1.or(matching_member);
+    let new_password_hash = if account.0 == "UNVERIFIED" {
+        bound_hash
+    } else {
+        None
+    };
     let account_status = if account.0 == "UNVERIFIED" {
         if member_id.is_some() {
             "ACTIVE"
@@ -464,11 +569,13 @@ async fn verify_email(
     };
     sqlx::query(
         "UPDATE user_accounts SET email_verified = true, member_id = COALESCE(member_id, $2), \
-         account_status = $3::account_status, updated_at = now() WHERE id = $1",
+         account_status = $3::account_status, password_hash = COALESCE($4, password_hash), \
+         updated_at = now() WHERE id = $1",
     )
     .bind(user_id)
     .bind(matching_member)
     .bind(account_status)
+    .bind(new_password_hash)
     .execute(&mut *tx)
     .await
     .map_err(db_unavailable)?;
@@ -487,14 +594,12 @@ async fn verify_email(
 
 async fn login(
     State(state): State<AppState>,
+    ip: ClientIp,
     body: Result<Json<LoginBody>, JsonRejection>,
 ) -> Result<impl axum::response::IntoResponse, AppError> {
     let Json(body) = body.map_err(|_| validation("Invalid request body"))?;
     let email = normalize_email(&body.email)?;
-    state
-        .redis
-        .check_rate_limit("login", &email, 10, 900)
-        .await?;
+    enforce(&state, &ip, "login", Some(&email), 10).await?;
     let row = sqlx::query_as::<_, (Uuid, Option<String>, bool, String)>(
         "SELECT id, password_hash, email_verified, account_status::text \
          FROM user_accounts WHERE email = $1",
@@ -503,17 +608,15 @@ async fn login(
     .fetch_optional(&state.pool)
     .await
     .map_err(db_unavailable)?;
-    let Some((user_id, password_hash, email_verified, account_status)) = row else {
+    // Every path spends the same Argon2 work so timing does not reveal which emails exist.
+    let candidate = row
+        .as_ref()
+        .filter(|(_, _, verified, status)| *verified && status != "DISABLED")
+        .and_then(|(_, hash, _, _)| hash.as_deref());
+    let password_ok = verify_password_constant_time(&body.password, candidate).await;
+    let (Some((user_id, ..)), true) = (row, password_ok) else {
         return Err(invalid_credentials());
     };
-    if !email_verified
-        || account_status == "DISABLED"
-        || !password_hash
-            .as_deref()
-            .is_some_and(|hash| verify_password(&body.password, hash))
-    {
-        return Err(invalid_credentials());
-    }
     let (user, cookie) = create_session(&state, user_id).await?;
     let mut headers = HeaderMap::new();
     headers.insert(header::SET_COOKIE, header_value(&cookie)?);
@@ -582,14 +685,12 @@ async fn me(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<Va
 
 async fn magic_link(
     State(state): State<AppState>,
+    ip: ClientIp,
     body: Result<Json<EmailBody>, JsonRejection>,
 ) -> Result<impl axum::response::IntoResponse, AppError> {
     let Json(body) = body.map_err(|_| validation("Invalid request body"))?;
     let email = normalize_email(&body.email)?;
-    state
-        .redis
-        .check_rate_limit("magic", &email, 10, 900)
-        .await?;
+    enforce(&state, &ip, "magic", Some(&email), 10).await?;
     let user_id: Option<Uuid> = sqlx::query_scalar("SELECT id FROM user_accounts WHERE email = $1")
         .bind(&email)
         .fetch_optional(&state.pool)
@@ -599,23 +700,24 @@ async fn magic_link(
     let mut tx = state.pool.begin().await.map_err(db_unavailable)?;
     insert_auth_token(&mut tx, &email, user_id, "LOGIN", &token_hash).await?;
     tx.commit().await.map_err(db_unavailable)?;
-    send_token_email(
+    queue_token_email(
         &state,
         &email,
         "Your NewtonBotics sign-in link",
         "/auth/magic?token=",
         &raw_token,
         "Sign in to NewtonBotics",
-    )
-    .await?;
+    );
     Ok((StatusCode::OK, Json(json!({ "ok": true }))))
 }
 
 async fn redeem_magic_link(
     State(state): State<AppState>,
+    ip: ClientIp,
     body: Result<Json<TokenBody>, JsonRejection>,
 ) -> Result<impl axum::response::IntoResponse, AppError> {
     let Json(body) = body.map_err(|_| validation("Invalid request body"))?;
+    enforce(&state, &ip, "magic-redeem", None, 0).await?;
     let token_hash = hash_token(&body.token);
     let mut tx = state.pool.begin().await.map_err(db_unavailable)?;
     let (token_id, email, _) = lock_token(&mut tx, &token_hash, "LOGIN").await?;
@@ -682,14 +784,12 @@ async fn redeem_magic_link(
 
 async fn forgot_password(
     State(state): State<AppState>,
+    ip: ClientIp,
     body: Result<Json<EmailBody>, JsonRejection>,
 ) -> Result<impl axum::response::IntoResponse, AppError> {
     let Json(body) = body.map_err(|_| validation("Invalid request body"))?;
     let email = normalize_email(&body.email)?;
-    state
-        .redis
-        .check_rate_limit("password-reset", &email, 5, 900)
-        .await?;
+    enforce(&state, &ip, "password-reset", Some(&email), 5).await?;
     let user: Option<(Uuid, bool, String)> = sqlx::query_as(
         "SELECT id, email_verified, account_status::text FROM user_accounts WHERE email = $1",
     )
@@ -710,15 +810,14 @@ async fn forgot_password(
             )
             .await?;
             tx.commit().await.map_err(db_unavailable)?;
-            send_token_email(
+            queue_token_email(
                 &state,
                 &email,
                 "Reset your NewtonBotics password",
                 "/auth/reset-password?token=",
                 &raw_token,
                 "Reset your password",
-            )
-            .await?;
+            );
         }
     }
     Ok((StatusCode::OK, Json(json!({ "ok": true }))))
@@ -726,11 +825,13 @@ async fn forgot_password(
 
 async fn reset_password(
     State(state): State<AppState>,
+    ip: ClientIp,
     body: Result<Json<ResetPasswordBody>, JsonRejection>,
 ) -> Result<impl axum::response::IntoResponse, AppError> {
     let Json(body) = body.map_err(|_| validation("Invalid request body"))?;
+    enforce(&state, &ip, "password-reset-redeem", None, 0).await?;
     validate_password(&body.new_password)?;
-    let password_hash = hash_password(&body.new_password)?;
+    let password_hash = hash_password_async(&body.new_password).await?;
     let token_hash = hash_token(&body.token);
     let mut tx = state.pool.begin().await.map_err(db_unavailable)?;
     let (token_id, _, user_id) = lock_token(&mut tx, &token_hash, "PASSWORD_RESET").await?;
@@ -753,7 +854,7 @@ async fn reset_password(
 
 async fn redeem_invite(
     State(state): State<AppState>,
-    headers: HeaderMap,
+    ip: ClientIp,
     body: Result<Json<InviteRedeemBody>, JsonRejection>,
 ) -> Result<impl axum::response::IntoResponse, AppError> {
     let Json(body) = body.map_err(|_| validation("Invalid request body"))?;
@@ -762,20 +863,9 @@ async fn redeem_invite(
         .redis
         .check_rate_limit("invite-redeem", &token_hash, 10, 900)
         .await?;
-    let source = headers
-        .get("x-real-ip")
-        .or_else(|| headers.get("x-forwarded-for"))
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.split(',').next())
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .unwrap_or("local");
-    state
-        .redis
-        .check_rate_limit("invite-redeem-source", source, 30, 900)
-        .await?;
+    enforce(&state, &ip, "invite-redeem-source", None, 0).await?;
     validate_password(&body.new_password)?;
-    let password_hash = hash_password(&body.new_password)?;
+    let password_hash = hash_password_async(&body.new_password).await?;
     let mut tx = state.pool.begin().await.map_err(db_unavailable)?;
     let invited_user_id: Option<Uuid> = sqlx::query_scalar(
         "SELECT user_id FROM auth_tokens WHERE token_hash = $1 AND purpose = 'INVITE' \
@@ -856,15 +946,19 @@ async fn change_password(
             .await
             .map_err(db_unavailable)?;
     if let Some(current_hash) = current_hash {
-        if !body
-            .current_password
-            .as_deref()
-            .is_some_and(|password| verify_password(password, &current_hash))
-        {
+        state
+            .redis
+            .check_rate_limit("change-password", &actor.user_id.to_string(), 10, 900)
+            .await?;
+        let current_ok = match body.current_password.as_deref() {
+            Some(password) => verify_password_constant_time(password, Some(&current_hash)).await,
+            None => false,
+        };
+        if !current_ok {
             return Err(invalid_credentials());
         }
     }
-    let new_hash = hash_password(&body.new_password)?;
+    let new_hash = hash_password_async(&body.new_password).await?;
     sqlx::query("UPDATE user_accounts SET password_hash = $2, updated_at = now() WHERE id = $1")
         .bind(actor.user_id)
         .bind(new_hash)
@@ -987,26 +1081,38 @@ async fn consume_token(tx: &mut Transaction<'_, Postgres>, token_id: Uuid) -> Re
     Ok(())
 }
 
-async fn send_token_email(
+/// Sends the email in the background. The token is already committed, so a mail outage must not
+/// change the response (that would also reveal whether an address has an account).
+fn queue_token_email(
     state: &AppState,
     email: &str,
     subject: &str,
     path_prefix: &str,
     raw_token: &str,
     action: &str,
-) -> Result<(), AppError> {
+) {
     let link = format!(
         "{}{}{}",
         state.config.app_base_url.trim_end_matches('/'),
         path_prefix,
         raw_token
     );
-    state.mailer.send(EmailMessage {
+    let message = EmailMessage {
         to: email.to_owned(),
         subject: subject.to_owned(),
-        text: format!("{action}: {link}\n\nThis link expires in 15 minutes. If you did not request it, you can ignore this email."),
-        html: format!("<p>{action}:</p><p><a href=\"{link}\">Continue to NewtonBotics</a></p><p>This link expires in 15 minutes.</p>"),
-    }).await.map_err(|_| AppError::unavailable("Email delivery is unavailable"))
+        text: format!(
+            "{action}: {link}\n\nThis link expires in 15 minutes. If you did not request it, you can ignore this email."
+        ),
+        html: format!(
+            "<p>{action}:</p><p><a href=\"{link}\">Continue to NewtonBotics</a></p><p>This link expires in 15 minutes.</p>"
+        ),
+    };
+    let mailer = state.mailer.clone();
+    tokio::spawn(async move {
+        if let Err(error) = mailer.send(message).await {
+            tracing::error!(%error, "token email could not be delivered");
+        }
+    });
 }
 
 pub(crate) fn normalize_email(email: &str) -> Result<String, AppError> {

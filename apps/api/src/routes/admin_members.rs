@@ -110,7 +110,7 @@ async fn list_members(
          FROM members m \
          WHERE ($1::text IS NULL OR m.name ILIKE '%' || $1 || '%' OR m.student_id ILIKE '%' || $1 || '%' OR m.email ILIKE '%' || $1 || '%') \
          AND ($2::text IS NULL OR m.status::text = $2) \
-         ORDER BY m.status, m.name, m.student_id, m.id",
+         ORDER BY m.status, m.name, m.student_id, m.id LIMIT 1000",
     )
     .bind(search)
     .bind(status)
@@ -156,24 +156,36 @@ async fn get_member(
     .await
     .map_err(db_error)?;
     let checkouts: Vec<CheckoutRow> = sqlx::query_as(
-        "SELECT id, reference, status::text, due_at, created_at FROM checkouts WHERE member_id = $1 ORDER BY created_at DESC, id",
+        "SELECT id, reference, status::text, due_at, created_at FROM checkouts WHERE member_id = $1 ORDER BY created_at DESC, id LIMIT 200",
     )
     .bind(member_id)
     .fetch_all(&state.pool)
     .await
     .map_err(db_error)?;
+    let checkout_ids: Vec<Uuid> = checkouts.iter().map(|checkout| checkout.0).collect();
+    let item_rows: Vec<(Uuid, CheckoutItemRow)> = sqlx::query_as::<_, (Uuid, Uuid, String, String, i32, i32, i32, i32, i32)>(
+        "SELECT ci.checkout_id, ci.id, c.name, c.unit, ci.checked_out_quantity, ci.returned_working_quantity, \
+         ci.returned_damaged_quantity, ci.written_off_quantity, \
+         (ci.checked_out_quantity - ci.returned_working_quantity - ci.returned_damaged_quantity - ci.written_off_quantity)::int \
+         FROM checkout_items ci JOIN components c ON c.id = ci.component_id WHERE ci.checkout_id = ANY($1) ORDER BY c.name, ci.id",
+    )
+    .bind(&checkout_ids)
+    .fetch_all(&state.pool)
+    .await
+    .map_err(db_error)?
+    .into_iter()
+    .map(|(checkout_id, id, name, unit, out, working, damaged, written_off, outstanding)| {
+        (checkout_id, (id, name, unit, out, working, damaged, written_off, outstanding))
+    })
+    .collect();
+    let mut items_by_checkout: std::collections::HashMap<Uuid, Vec<CheckoutItemRow>> =
+        std::collections::HashMap::new();
+    for (checkout_id, item) in item_rows {
+        items_by_checkout.entry(checkout_id).or_default().push(item);
+    }
     let mut history = Vec::with_capacity(checkouts.len());
     for (checkout_id, reference, checkout_status, due_at, checkout_created_at) in checkouts {
-        let items: Vec<CheckoutItemRow> = sqlx::query_as(
-            "SELECT ci.id, c.name, c.unit, ci.checked_out_quantity, ci.returned_working_quantity, \
-             ci.returned_damaged_quantity, ci.written_off_quantity, \
-             (ci.checked_out_quantity - ci.returned_working_quantity - ci.returned_damaged_quantity - ci.written_off_quantity)::int \
-             FROM checkout_items ci JOIN components c ON c.id = ci.component_id WHERE ci.checkout_id = $1 ORDER BY c.name, ci.id",
-        )
-        .bind(checkout_id)
-        .fetch_all(&state.pool)
-        .await
-        .map_err(db_error)?;
+        let items = items_by_checkout.remove(&checkout_id).unwrap_or_default();
         history.push(json!({
             "id": checkout_id,
             "reference": reference,

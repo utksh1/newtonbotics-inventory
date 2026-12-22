@@ -4,6 +4,7 @@ use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
 use rand::{Rng, distributions::Alphanumeric};
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
@@ -150,8 +151,8 @@ async fn submit_return(
             "PENDING"
         };
         sqlx::query(
-            "INSERT INTO return_entries (id, reference, checkout_item_id, working_quantity, damaged_quantity, accepted_working_quantity, accepted_damaged_quantity, status, note, submitted_by_actor) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8::return_status, $9, $10)",
+            "INSERT INTO return_entries (id, reference, checkout_item_id, working_quantity, damaged_quantity, accepted_working_quantity, accepted_damaged_quantity, status, note, submitted_by_actor, decided_at) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8::return_status, $9, $10, CASE WHEN $11 THEN now() END)",
         )
         .bind(return_id)
         .bind(&reference)
@@ -163,6 +164,7 @@ async fn submit_return(
         .bind(status)
         .bind(line.note.as_deref().map(str::trim).filter(|note| !note.is_empty()))
         .bind(member_id.to_string())
+        .bind(accept_immediately)
         .execute(&mut **tx)
         .await
         .map_err(db_error)?;
@@ -213,6 +215,7 @@ pub async fn accept_locked_return(
     tx: &mut Transaction<'_, Postgres>,
     return_id: Uuid,
     admin_id: Uuid,
+    admin_member_id: Option<Uuid>,
     condition: ReturnCondition,
     idempotency_key: &str,
 ) -> Result<ReturnEntryReceipt, AppError> {
@@ -241,11 +244,13 @@ pub async fn accept_locked_return(
     else {
         return Err(return_state_conflict("Return is no longer pending"));
     };
-    if condition.working_quantity > submitted_working
-        || condition.damaged_quantity > submitted_damaged
+    // The admin records the physical condition, so units may move between the working
+    // and damaged buckets; only the total is bounded by what the member submitted.
+    if i64::from(condition.working_quantity) + i64::from(condition.damaged_quantity)
+        > i64::from(submitted_working) + i64::from(submitted_damaged)
     {
         return Err(validation(
-            "Accepted quantities cannot exceed the submitted quantities",
+            "Accepted quantities cannot exceed the submitted total",
         ));
     }
     ensure_accepted_quantity(item, return_id, &condition, &pending)?;
@@ -295,6 +300,32 @@ pub async fn accept_locked_return(
     )
     .await?;
     maybe_close_checkout(tx, context.checkout_id).await?;
+    let audit_metadata = json!({
+        "reference": reference,
+        "memberId": context.member_id,
+        "acceptedWorking": condition.working_quantity,
+        "acceptedDamaged": condition.damaged_quantity,
+    });
+    write_audit(
+        tx,
+        admin_id,
+        "RETURN_ACCEPTED",
+        return_id,
+        condition.note.as_deref(),
+        audit_metadata.clone(),
+    )
+    .await?;
+    if admin_member_id == Some(context.member_id) {
+        write_audit(
+            tx,
+            admin_id,
+            "RETURN_SELF_ACCEPTED",
+            return_id,
+            None,
+            audit_metadata,
+        )
+        .await?;
+    }
     let receipt = ReturnEntryReceipt {
         id: return_id,
         reference,
@@ -355,6 +386,15 @@ pub async fn reject_locked_return(
     let Some((reference, working_quantity, damaged_quantity)) = row else {
         return Err(return_state_conflict("Return is no longer pending"));
     };
+    write_audit(
+        tx,
+        admin_id,
+        "RETURN_REJECTED",
+        return_id,
+        Some(reason),
+        json!({ "reference": reference, "memberId": context.member_id }),
+    )
+    .await?;
     Ok(ReturnEntryReceipt {
         id: return_id,
         reference,
@@ -374,7 +414,7 @@ pub async fn member_returns(pool: &PgPool, member_id: Uuid) -> Result<serde_json
          re.status::text, re.note, re.rejection_reason, re.created_at \
          FROM return_entries re JOIN checkout_items ci ON ci.id = re.checkout_item_id \
          JOIN checkouts co ON co.id = ci.checkout_id JOIN components c ON c.id = ci.component_id \
-         WHERE co.member_id = $1 ORDER BY re.created_at DESC, re.id",
+         WHERE co.member_id = $1 ORDER BY re.created_at DESC, re.id LIMIT 500",
     )
     .bind(member_id)
     .fetch_all(pool)
@@ -398,7 +438,7 @@ pub async fn admin_returns(pool: &PgPool) -> Result<serde_json::Value, AppError>
          re.status::text, re.note, re.rejection_reason, re.created_at \
          FROM return_entries re JOIN checkout_items ci ON ci.id = re.checkout_item_id \
          JOIN checkouts co ON co.id = ci.checkout_id JOIN members m ON m.id = co.member_id \
-         JOIN components c ON c.id = ci.component_id ORDER BY (re.status = 'PENDING') DESC, re.created_at DESC, re.id",
+         JOIN components c ON c.id = ci.component_id ORDER BY (re.status = 'PENDING') DESC, re.created_at DESC, re.id LIMIT 1000",
     )
     .fetch_all(pool)
     .await
@@ -728,7 +768,7 @@ async fn update_checkout_item_return(
     Ok(())
 }
 
-async fn maybe_close_checkout(
+pub(crate) async fn maybe_close_checkout(
     tx: &mut Transaction<'_, Postgres>,
     checkout_id: Uuid,
 ) -> Result<(), AppError> {
@@ -752,6 +792,30 @@ async fn maybe_close_checkout(
             .await
             .map_err(db_error)?;
     }
+    Ok(())
+}
+
+async fn write_audit(
+    tx: &mut Transaction<'_, Postgres>,
+    admin_id: Uuid,
+    action: &str,
+    return_id: Uuid,
+    reason: Option<&str>,
+    metadata: serde_json::Value,
+) -> Result<(), AppError> {
+    sqlx::query(
+        "INSERT INTO audit_logs (id, actor_type, actor_id, action, target, reason, metadata) \
+         VALUES ($1, 'ADMIN', $2, $3, $4, $5, $6)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(admin_id.to_string())
+    .bind(action)
+    .bind(format!("returns:{return_id}"))
+    .bind(reason.map(str::trim).filter(|value| !value.is_empty()))
+    .bind(metadata)
+    .execute(&mut **tx)
+    .await
+    .map_err(db_error)?;
     Ok(())
 }
 

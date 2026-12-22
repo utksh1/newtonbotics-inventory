@@ -15,6 +15,31 @@ pub struct CardRecord {
     pub status: String,
 }
 
+/// Takes a shared lock on the member row and requires it to be ACTIVE.
+///
+/// Authentication checks the member before the transaction starts, so a deactivation that
+/// commits in between would otherwise leave an inactive member holding a new loan or request.
+/// `deactivate_member` locks the same row exclusively, which serialises the two.
+pub async fn require_active_member_locked(
+    tx: &mut Transaction<'_, Postgres>,
+    member_id: Uuid,
+) -> Result<(), AppError> {
+    let status: Option<String> =
+        sqlx::query_scalar("SELECT status::text FROM members WHERE id = $1 FOR SHARE")
+            .bind(member_id)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(|_| AppError::unavailable("Member lookup failed"))?;
+    if status.as_deref() == Some("ACTIVE") {
+        return Ok(());
+    }
+    Err(AppError::new(
+        StatusCode::FORBIDDEN,
+        "FORBIDDEN",
+        "This member is no longer active",
+    ))
+}
+
 pub async fn create_member(
     tx: &mut Transaction<'_, Postgres>,
     name: &str,

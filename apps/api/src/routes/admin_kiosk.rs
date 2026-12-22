@@ -54,7 +54,7 @@ async fn list_devices(
     let actor = require_auth(&headers, &state.pool, &state.redis).await?;
     require_role(&actor, Role::Admin)?;
     let rows: Vec<DeviceRow> = sqlx::query_as(
-        "SELECT id, label, created_at, last_seen_at, revoked_at FROM kiosk_devices ORDER BY created_at DESC, id",
+        "SELECT id, label, created_at, last_seen_at, revoked_at FROM kiosk_devices ORDER BY created_at DESC, id LIMIT 1000",
     )
     .fetch_all(&state.pool)
     .await

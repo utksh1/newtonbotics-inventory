@@ -281,7 +281,7 @@ async fn list_users(
     require_role(&actor, Role::Admin)?;
     let users: Vec<AdminUserRow> = sqlx::query_as(
         "SELECT id, email, name, role::text, account_status::text, created_at \
-         FROM user_accounts WHERE role IN ('ADMIN', 'USER') ORDER BY created_at, email, id",
+         FROM user_accounts WHERE role IN ('ADMIN', 'USER') ORDER BY created_at, email, id LIMIT 1000",
     )
     .fetch_all(&state.pool)
     .await
@@ -333,7 +333,7 @@ async fn create_user(
     .await?;
     tx.commit().await.map_err(db_error)?;
     invalidate_overview(&state).await?;
-    send_invite(&state, &email, &raw_token).await?;
+    let email_sent = send_invite(&state, &email, &raw_token).await;
     let user = sqlx::query_as::<_, AdminUserRow>(
         "SELECT id, email, name, role::text, account_status::text, created_at FROM user_accounts WHERE id = $1",
     )
@@ -341,7 +341,9 @@ async fn create_user(
     .fetch_one(&state.pool)
     .await
     .map_err(db_error)?;
-    Ok((StatusCode::CREATED, Json(user_json(user))))
+    let mut body = user_json(user);
+    body["emailSent"] = json!(email_sent);
+    Ok((StatusCode::CREATED, Json(body)))
 }
 
 async fn update_user(
@@ -469,8 +471,8 @@ async fn resend_invite(
     .await?;
     tx.commit().await.map_err(db_error)?;
     invalidate_overview(&state).await?;
-    send_invite(&state, &email, &raw_token).await?;
-    Ok(Json(json!({ "ok": true })))
+    let email_sent = send_invite(&state, &email, &raw_token).await;
+    Ok(Json(json!({ "ok": true, "emailSent": email_sent })))
 }
 
 async fn cancel_invite(
@@ -576,7 +578,9 @@ async fn insert_invite_token(
     Ok(())
 }
 
-async fn send_invite(state: &AppState, email: &str, raw_token: &str) -> Result<(), AppError> {
+/// The invitation is already committed, so a delivery failure is reported to the admin as
+/// `emailSent: false` (they can resend) instead of failing a request that did change state.
+async fn send_invite(state: &AppState, email: &str, raw_token: &str) -> bool {
     let link = format!(
         "{}/auth/invite?token={raw_token}",
         state.config.app_base_url.trim_end_matches('/')
@@ -594,7 +598,8 @@ async fn send_invite(state: &AppState, email: &str, raw_token: &str) -> Result<(
             ),
         })
         .await
-        .map_err(|_| AppError::unavailable("Email delivery is unavailable"))
+        .map_err(|error| tracing::error!(%error, "invitation email could not be delivered"))
+        .is_ok()
 }
 
 async fn write_audit(

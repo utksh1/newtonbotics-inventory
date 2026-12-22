@@ -138,6 +138,7 @@ async fn accept_locked_return(
         &mut tx,
         return_id,
         actor.user_id,
+        actor.member_id,
         condition,
         &input.idempotency_key,
     )

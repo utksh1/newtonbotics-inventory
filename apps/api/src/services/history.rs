@@ -491,15 +491,7 @@ pub async fn write_off_loan(
     .execute(&mut **tx)
     .await
     .map_err(db_error)?;
-    sqlx::query(
-        "UPDATE checkouts SET status = 'CLOSED' WHERE id = $1 AND status = 'OPEN' \
-         AND NOT EXISTS (SELECT 1 FROM checkout_items ci WHERE ci.checkout_id = $1 \
-           AND ci.checked_out_quantity > ci.returned_working_quantity + ci.returned_damaged_quantity + ci.written_off_quantity)",
-    )
-    .bind(checkout_id)
-    .execute(&mut **tx)
-    .await
-    .map_err(db_error)?;
+    crate::services::returns::maybe_close_checkout(tx, checkout_id).await?;
     let checkout_status: String =
         sqlx::query_scalar("SELECT status::text FROM checkouts WHERE id = $1")
             .bind(checkout_id)

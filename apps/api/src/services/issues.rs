@@ -114,7 +114,7 @@ pub async fn member_issues(pool: &PgPool, member_id: Uuid) -> Result<Value, AppE
         "SELECT i.id, i.component_id, c.name, i.checkout_item_id, i.description, i.status::text, i.resolution_notes, i.created_at, i.updated_at, ch.reference \
          FROM issue_reports i JOIN components c ON c.id = i.component_id \
          LEFT JOIN checkout_items ci ON ci.id = i.checkout_item_id LEFT JOIN checkouts ch ON ch.id = ci.checkout_id \
-         WHERE i.member_id = $1 ORDER BY i.created_at DESC, i.id",
+         WHERE i.member_id = $1 ORDER BY i.created_at DESC, i.id LIMIT 500",
     )
     .bind(member_id)
     .fetch_all(pool)
@@ -133,7 +133,7 @@ pub async fn admin_issues(pool: &PgPool) -> Result<Value, AppError> {
     let rows: Vec<(Uuid, Uuid, String, String, Uuid, String, Option<Uuid>, String, String, Value, DateTime<Utc>, DateTime<Utc>)> = sqlx::query_as(
         "SELECT i.id, i.member_id, m.name, m.student_id, i.component_id, c.name, i.checkout_item_id, i.description, i.status::text, i.resolution_notes, i.created_at, i.updated_at \
          FROM issue_reports i JOIN members m ON m.id = i.member_id JOIN components c ON c.id = i.component_id \
-         ORDER BY (i.status <> 'RESOLVED') DESC, i.updated_at DESC, i.id",
+         ORDER BY (i.status <> 'RESOLVED') DESC, i.updated_at DESC, i.id LIMIT 1000",
     )
     .fetch_all(pool)
     .await

@@ -17,6 +17,12 @@ pub struct AuthActor {
 }
 
 pub fn session_token(headers: &HeaderMap) -> Option<String> {
+    cookie_value(headers, "nb_session")
+}
+
+/// The non-empty value of cookie `name`, if the request carries it.
+pub fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
+    let prefix = format!("{name}=");
     headers
         .get_all(axum::http::header::COOKIE)
         .iter()
@@ -25,7 +31,7 @@ pub fn session_token(headers: &HeaderMap) -> Option<String> {
         .map(str::trim)
         .find_map(|cookie| {
             cookie
-                .strip_prefix("nb_session=")
+                .strip_prefix(prefix.as_str())
                 .filter(|value| !value.is_empty())
                 .map(str::to_owned)
         })

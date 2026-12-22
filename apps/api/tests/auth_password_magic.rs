@@ -24,7 +24,10 @@ async fn password_registration_requires_verification_and_links_pre_enrolled_memb
 
     let token = app.last_email_token("/verify-email?token=").await;
     let verified = app
-        .post("/api/auth/verify-email", json!({ "token": token }))
+        .post(
+            "/api/auth/verify-email",
+            json!({ "token": token, "password": "correct horse battery staple" }),
+        )
         .await;
     assert_eq!(verified.status(), 200);
     assert_eq!(verified.json()["user"]["accountStatus"], "ACTIVE");

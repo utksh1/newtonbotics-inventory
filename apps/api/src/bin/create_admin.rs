@@ -20,7 +20,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
          VALUES ($1, $2, true, $3, 'ADMIN', 'ACTIVE') \
          ON CONFLICT (email) DO UPDATE SET \
              email_verified = true, name = EXCLUDED.name, role = 'ADMIN', \
-             account_status = 'ACTIVE', rejection_reason = NULL, updated_at = now() \
+             account_status = 'ACTIVE', rejection_reason = NULL, updated_at = now(), \
+             password_hash = CASE WHEN user_accounts.email_verified \
+                 THEN user_accounts.password_hash ELSE NULL END \
          RETURNING id, email",
     )
     .bind(Uuid::new_v4())
@@ -29,6 +31,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     .fetch_one(&pool)
     .await?;
     let id: Uuid = row.try_get("id")?;
+    // A password set on a never-verified account was chosen by whoever registered that
+    // address first, not by the operator, so it is cleared above; any link issued to that
+    // account is dropped too so nothing from before the promotion stays redeemable.
+    sqlx::query("DELETE FROM auth_tokens WHERE user_id = $1 AND used_at IS NULL")
+        .bind(id)
+        .execute(&pool)
+        .await?;
     let email: String = row.try_get("email")?;
     println!(
         "Admin account ready: {email} ({id}). No password was set; use a configured sign-in method."

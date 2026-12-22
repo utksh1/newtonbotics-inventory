@@ -156,11 +156,14 @@ async fn write_off_loan(
     )
     .await?;
     tx.commit().await.map_err(db_error)?;
-    state
-        .redis
-        .cache_del("admin:overview")
-        .await
-        .map_err(|_| AppError::unavailable("Overview cache is unavailable"))?;
+    // Write-offs lower borrowed and owned, which the catalog also exposes.
+    for key in ["admin:overview", "catalog"] {
+        state
+            .redis
+            .cache_del(key)
+            .await
+            .map_err(|_| AppError::unavailable("Cache store is unavailable"))?;
+    }
     Ok(no_store(Json(receipt).into_response()))
 }
 

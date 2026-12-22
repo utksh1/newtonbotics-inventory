@@ -31,9 +31,18 @@ pub trait Mailer: Send + Sync {
 #[derive(Clone, Default)]
 pub struct RecordingMailer {
     messages: Arc<Mutex<Vec<EmailMessage>>>,
+    fail_sends: bool,
 }
 
 impl RecordingMailer {
+    /// A recorder whose every send fails, for exercising delivery-failure paths.
+    pub fn failing() -> Self {
+        Self {
+            fail_sends: true,
+            ..Self::default()
+        }
+    }
+
     pub async fn messages(&self) -> Vec<EmailMessage> {
         self.messages.lock().await.clone()
     }
@@ -42,6 +51,9 @@ impl RecordingMailer {
 #[async_trait]
 impl Mailer for RecordingMailer {
     async fn send(&self, message: EmailMessage) -> Result<(), MailerError> {
+        if self.fail_sends {
+            return Err(MailerError("simulated SMTP outage".into()));
+        }
         self.messages.lock().await.push(message);
         Ok(())
     }

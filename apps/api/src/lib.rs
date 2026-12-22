@@ -13,7 +13,7 @@ use axum::{
     http::{HeaderValue, header},
     middleware,
     response::Response,
-    routing::get,
+    routing::{any, get},
 };
 use serde::Serialize;
 use sqlx::PgPool;
@@ -59,9 +59,18 @@ async fn health(State(state): State<AppState>) -> Result<Json<HealthResponse>, e
     }))
 }
 
+async fn api_not_found() -> error::AppError {
+    error::AppError::new(
+        axum::http::StatusCode::NOT_FOUND,
+        "NOT_FOUND",
+        "No such API endpoint",
+    )
+}
+
 pub fn build_router(state: AppState) -> Router {
     let include_simulate_tap = state.config.app_env != "production";
     let kiosk_response_state = state.clone();
+    let state_static_dir = state.config.static_dir.clone();
     let api = Router::new()
         .route("/api/health", get(health))
         .merge(routes::auth::router())
@@ -81,11 +90,13 @@ pub fn build_router(state: AppState) -> Router {
         .merge(routes::admin_history::router())
         .merge(routes::media_exports::router())
         .with_state(state);
-    let dist = std::path::Path::new("apps/web/dist");
+    // Unknown API paths answer with the JSON error envelope, never the SPA shell.
+    let api = api.route("/api/{*rest}", any(api_not_found));
+    let dist = state_static_dir;
     let api = if dist.join("index.html").is_file() {
-        api.fallback_service(
-            ServeDir::new(dist).not_found_service(ServeFile::new(dist.join("index.html"))),
-        )
+        // `fallback` (unlike `not_found_service`) keeps the fallback's own 200 status, so
+        // client-side routes such as /admin/members and emailed /auth/magic links are not 404s.
+        api.fallback_service(ServeDir::new(&dist).fallback(ServeFile::new(dist.join("index.html"))))
     } else {
         api
     };
@@ -125,15 +136,22 @@ async fn kiosk_response_headers(
         || path.starts_with("/api/admin/overdue")
         || path.starts_with("/api/admin/checkouts/")
         || path.starts_with("/api/admin/returns/");
+    // Member reads made from the kiosk (browsing, rentals) are activity too: without
+    // refreshing the cookie the browser drops it at the original Max-Age while the
+    // UI inactivity timer, which resets on every interaction, still shows a live session.
+    let is_member_read = path == "/api/components" || path.starts_with("/api/me/");
+    // Admin and member-scoped responses carry names, emails, student IDs and card
+    // identifiers, so no intermediary or browser cache may keep them.
+    let is_private_api = path.starts_with("/api/admin/") || path.starts_with("/api/me/");
     let kiosk_token = crate::auth::kiosk::cookie_token(request.headers(), "nb_kiosk");
     let device_token = crate::auth::kiosk::cookie_token(request.headers(), "nb_kiosk_device");
     let mut response = next.run(request).await;
-    if is_kiosk_path || is_custody_action {
+    if is_kiosk_path || is_custody_action || is_private_api {
         response
             .headers_mut()
             .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     }
-    if is_custody_action {
+    if is_custody_action || is_member_read {
         if let (Some(kiosk_token), Some(device_token)) = (kiosk_token, device_token) {
             let device_hash = crate::auth::tokens::hash_token(&device_token);
             let kiosk_hash = crate::auth::tokens::hash_token(&kiosk_token);

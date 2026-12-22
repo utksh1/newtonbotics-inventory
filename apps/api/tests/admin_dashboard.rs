@@ -129,8 +129,12 @@ async fn overview_settings_and_invite_lifecycle_are_admin_controlled() {
     app.stub_google_user("invited-google", "core@club.edu", true, "Core")
         .await;
     let google = app.complete_google_oauth().await;
-    assert_eq!(google.status(), StatusCode::FORBIDDEN);
-    assert_eq!(google.json()["error"]["code"], "ACCOUNT_PENDING");
+    assert_eq!(google.status(), StatusCode::FOUND);
+    assert!(
+        google
+            .location()
+            .ends_with("/login?oauthError=ACCOUNT_PENDING")
+    );
 
     app.post(
         "/api/auth/magic-link",

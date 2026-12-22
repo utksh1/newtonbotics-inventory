@@ -72,7 +72,7 @@ async fn list(
     let rows: Vec<SignupRow> = sqlx::query_as(
         "SELECT id, email, pending_name, pending_student_id, created_at \
          FROM user_accounts WHERE account_status = 'PENDING_APPROVAL' \
-         ORDER BY created_at, id",
+         ORDER BY created_at, id LIMIT 1000",
     )
     .fetch_all(&state.pool)
     .await
@@ -264,7 +264,7 @@ async fn approve(
     tx.commit().await.map_err(db_error)?;
     invalidate_overview(&state).await?;
 
-    state
+    let email_sent = state
         .mailer
         .send(EmailMessage {
             to: email,
@@ -276,11 +276,13 @@ async fn approve(
                     .into(),
         })
         .await
-        .map_err(|_| AppError::unavailable("Approval email could not be sent"))?;
+        .map_err(|error| tracing::error!(%error, "approval email could not be delivered"))
+        .is_ok();
     Ok(Json(json!({
         "accountStatus": "ACTIVE",
         "memberId": member_id,
         "cardId": card_id,
+        "emailSent": email_sent,
     })))
 }
 
@@ -334,7 +336,7 @@ async fn reject(
     tx.commit().await.map_err(db_error)?;
     invalidate_overview(&state).await?;
 
-    state
+    let email_sent = state
         .mailer
         .send(EmailMessage {
             to: email,
@@ -343,8 +345,11 @@ async fn reject(
             html: format!("<p>Your onboarding request was not approved yet:</p><p>{}</p><p>Sign in to edit and resubmit your details.</p>", escape_html(reason)),
         })
         .await
-        .map_err(|_| AppError::unavailable("Rejection email could not be sent"))?;
-    Ok(Json(json!({ "accountStatus": "REJECTED" })))
+        .map_err(|error| tracing::error!(%error, "rejection email could not be delivered"))
+        .is_ok();
+    Ok(Json(
+        json!({ "accountStatus": "REJECTED", "emailSent": email_sent }),
+    ))
 }
 
 async fn write_audit(

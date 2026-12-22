@@ -85,6 +85,22 @@ pub async fn spawn_test_app() -> TestApp {
 }
 
 pub async fn spawn_test_app_with_env(app_env: &str) -> TestApp {
+    spawn_test_app_with_config(app_env, |_| {}).await
+}
+
+pub async fn spawn_test_app_with_config(app_env: &str, tweak: impl FnOnce(&mut Config)) -> TestApp {
+    spawn_test_app_inner(app_env, tweak, RecordingMailer::default()).await
+}
+
+pub async fn spawn_test_app_with_failing_mailer() -> TestApp {
+    spawn_test_app_inner("test", |_| {}, RecordingMailer::failing()).await
+}
+
+async fn spawn_test_app_inner(
+    app_env: &str,
+    tweak: impl FnOnce(&mut Config),
+    mailer: RecordingMailer,
+) -> TestApp {
     let database_url = std::env::var("DATABASE_URL")
         .unwrap_or_else(|_| "postgres://newton:newton@127.0.0.1:5432/newtonbotics".into());
     let redis_url = std::env::var("REDIS_URL").unwrap_or_else(|_| "redis://127.0.0.1:6379".into());
@@ -116,26 +132,28 @@ pub async fn spawn_test_app_with_env(app_env: &str) -> TestApp {
         .expect("Redis test service is available");
     let redis_prefix = format!("test:{}", uuid::Uuid::new_v4().simple());
     let redis = RedisStore::with_prefix(manager, redis_prefix.clone());
-    let mailer = RecordingMailer::default();
     let google_stub = StubGoogleOAuth::default();
     let webauthn =
         Arc::new(build_webauthn("http://localhost:5173").expect("WebAuthn test RP is valid"));
+    let mut config = Config {
+        database_url: database_url.clone(),
+        redis_url: redis_url.clone(),
+        app_base_url: "http://localhost:5173".into(),
+        app_env: app_env.into(),
+        port: 0,
+        static_dir: "apps/web/dist".into(),
+        trust_proxy_headers: false,
+        google_client_id: String::new(),
+        google_client_secret: String::new(),
+        smtp_host: "smtp.gmail.com".into(),
+        smtp_port: 465,
+        smtp_user: String::new(),
+        smtp_pass: String::new(),
+        smtp_from: String::new(),
+    };
+    tweak(&mut config);
     let router = build_router(AppState {
-        config: Config {
-            database_url: database_url.clone(),
-            redis_url: redis_url.clone(),
-            session_secret: "test-only-session-secret-not-used".into(),
-            app_base_url: "http://localhost:5173".into(),
-            app_env: app_env.into(),
-            port: 0,
-            google_client_id: String::new(),
-            google_client_secret: String::new(),
-            smtp_host: "smtp.gmail.com".into(),
-            smtp_port: 465,
-            smtp_user: String::new(),
-            smtp_pass: String::new(),
-            smtp_from: String::new(),
-        },
+        config,
         pool: pool.clone(),
         redis: redis.clone(),
         mailer: Arc::new(mailer.clone()),
@@ -183,6 +201,37 @@ impl TestApp {
                 serde_json::to_vec(&json).expect("JSON serializes"),
             ))
             .expect("test request is valid");
+        self.send(request).await
+    }
+
+    pub async fn post_with_headers(
+        &self,
+        path: &str,
+        json: Value,
+        headers: &[(&str, &str)],
+    ) -> TestResponse {
+        let mut builder = Request::builder()
+            .method("POST")
+            .uri(path)
+            .header("content-type", "application/json")
+            .header("x-requested-with", "fetch");
+        for (name, value) in headers {
+            builder = builder.header(*name, *value);
+        }
+        let request = builder
+            .body(Body::from(
+                serde_json::to_vec(&json).expect("JSON serializes"),
+            ))
+            .expect("test request is valid");
+        self.send(request).await
+    }
+
+    pub async fn get_with_headers(&self, path: &str, headers: &[(&str, &str)]) -> TestResponse {
+        let mut builder = Request::builder().method("GET").uri(path);
+        for (name, value) in headers {
+            builder = builder.header(*name, *value);
+        }
+        let request = builder.body(Body::empty()).expect("test request is valid");
         self.send(request).await
     }
 
@@ -276,9 +325,11 @@ impl TestApp {
             .find(|(key, _)| key == "state")
             .map(|(_, value)| value.to_string())
             .expect("Google authorization URL has state");
-        self.get(&format!(
-            "/api/auth/google/callback?code=test-code&state={state}"
-        ))
+        let binding = start.cookie("nb_oauth_state");
+        self.get_with_cookie(
+            &format!("/api/auth/google/callback?code=test-code&state={state}"),
+            &binding,
+        )
         .await
     }
 
@@ -339,6 +390,10 @@ impl TestApp {
     }
 
     pub async fn last_email_token(&self, link_prefix: &str) -> String {
+        self.wait_for_mail(|message| {
+            format!("{}\n{}", message.text, message.html).contains(link_prefix)
+        })
+        .await;
         let messages = self.mailer.messages().await;
         let message = messages.last().expect("an email was sent");
         let body = format!("{}\n{}", message.text, message.html);
@@ -360,6 +415,11 @@ impl TestApp {
     }
 
     pub async fn last_email_token_for(&self, email: &str, link_prefix: &str) -> String {
+        self.wait_for_mail(|message| {
+            message.to == email
+                && format!("{}\n{}", message.text, message.html).contains(link_prefix)
+        })
+        .await;
         let messages = self.mailer.messages().await;
         let message = messages
             .iter()
@@ -382,6 +442,22 @@ impl TestApp {
             .filter(|token| !token.is_empty())
             .expect("email link contains a token")
             .to_owned()
+    }
+
+    /// Token emails are sent in the background after the response, so tests wait briefly for them.
+    pub async fn wait_for_mail(
+        &self,
+        matches: impl Fn(&newtonbotics_api::mailer::EmailMessage) -> bool,
+    ) {
+        // Let a just-spawned background send run before looking.
+        tokio::task::yield_now().await;
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        for _ in 0..100 {
+            if self.mailer.messages().await.iter().any(&matches) {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
     }
 
     pub async fn login_user_with_password(&self, email: &str, password: &str) -> TestResponse {

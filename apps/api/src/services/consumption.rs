@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use crate::{
     error::AppError,
-    services::{checkout, idempotency},
+    services::{checkout, idempotency, members},
 };
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -46,6 +46,7 @@ pub async fn record_consumption(
     {
         return Ok(receipt);
     }
+    members::require_active_member_locked(tx, member_id).await?;
     if quantity < 1 {
         return Err(validation(
             "Consumption quantity must be a positive whole number",

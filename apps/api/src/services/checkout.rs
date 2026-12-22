@@ -7,7 +7,10 @@ use serde::{Deserialize, Serialize};
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
-use crate::{error::AppError, services::idempotency};
+use crate::{
+    error::AppError,
+    services::{idempotency, members},
+};
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -67,6 +70,7 @@ pub async fn create_checkout(
         return Ok(receipt);
     }
 
+    members::require_active_member_locked(tx, member_id).await?;
     if lines.is_empty() {
         return Err(validation("Add at least one item to check out"));
     }

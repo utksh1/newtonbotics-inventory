@@ -280,7 +280,7 @@ async fn reconciliation_reports_journal_drift_by_bucket() {
     let category = app.seed_category("Sensors").await;
     let component = app.seed_component_with_stock(category, "Lidar", 7).await;
     sqlx::query(
-        "UPDATE stock_movements SET available_delta = available_delta - 1 WHERE component_id = $1 AND movement_type = 'RECEIVE'",
+        "UPDATE inventory_balances SET available = available + 1, owned = owned + 1 WHERE component_id = $1",
     )
     .bind(component)
     .execute(&app.pool)
@@ -292,8 +292,8 @@ async fn reconciliation_reports_journal_drift_by_bucket() {
     assert_eq!(report.status(), StatusCode::OK);
     assert_eq!(report.json()["consistent"], false);
     assert_eq!(report.json()["mismatches"][0]["bucket"], "available");
-    assert_eq!(report.json()["mismatches"][0]["balance"], 7);
-    assert_eq!(report.json()["mismatches"][0]["movementTotal"], 6);
+    assert_eq!(report.json()["mismatches"][0]["balance"], 8);
+    assert_eq!(report.json()["mismatches"][0]["movementTotal"], 7);
     app.cleanup().await.expect("test schema is removed");
 }
 

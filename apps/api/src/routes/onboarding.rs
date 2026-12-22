@@ -78,6 +78,11 @@ async fn submit(
     .await
     .map_err(db_error)?;
     tx.commit().await.map_err(db_error)?;
+    // The overview shows the pending-signup count; the submission is already committed, so a
+    // cache failure only means the count refreshes when the entry expires.
+    if state.redis.cache_del("admin:overview").await.is_err() {
+        tracing::warn!("admin overview cache could not be invalidated after onboarding");
+    }
     Ok(Json(json!({ "accountStatus": "PENDING_APPROVAL" })))
 }
 
